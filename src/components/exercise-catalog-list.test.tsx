@@ -22,6 +22,23 @@ describe('ExerciseCatalogList', () => {
     expect(screen.getByText('No exercises match “sauna sit”.')).toBeTruthy();
   });
 
+  it('switches to starred exercises', async () => {
+    const toggle = jest.fn();
+    await render(
+      <ExerciseCatalogList
+        query=""
+        onChangeQuery={jest.fn()}
+        favorites={{ ids: new Set(['deadlift']), toggle, error: null }}
+      />,
+    );
+
+    await userEvent.press(screen.getByRole('tab', { name: 'Favorites' }));
+    expect(screen.getAllByLabelText(/^Favorite /)).toHaveLength(1);
+
+    await userEvent.press(screen.getByLabelText('Favorite Deadlift'));
+    expect(toggle).toHaveBeenCalledWith('deadlift');
+  });
+
   it('reports what was entered', async () => {
     const onChangeQuery = jest.fn();
     await render(<ExerciseCatalogList query="" onChangeQuery={onChangeQuery} />);

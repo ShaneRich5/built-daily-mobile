@@ -18,6 +18,7 @@ jest.mock('@/contexts/session');
 jest.mock('@/services/firestore/workout-repository');
 jest.mock('@/services/confirm');
 jest.mock('@/services/firestore/planner-repository');
+jest.mock('@/services/firestore/favorites-repository');
 jest.mock('expo-router', () => ({
   router: { canGoBack: jest.fn(() => true), back: jest.fn(), replace: jest.fn(), push: jest.fn() },
 }));
