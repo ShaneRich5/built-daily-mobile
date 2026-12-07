@@ -2,7 +2,7 @@ import { findActivityType } from '@/lib/activity-catalog';
 import { dateFromKey } from '@/lib/date-keys';
 import { canonicalExerciseId } from '@/lib/exercise-catalog';
 import { isValidWorkoutTime } from '@/lib/session-edit';
-import { toDate } from '@/services/firestore/mappers';
+import { toPlanLines, toDate } from '@/services/firestore/mappers';
 import {
   ACTIVITY_LOCATION_LIMIT,
   ACTIVITY_NOTE_LIMIT,
@@ -73,6 +73,7 @@ export function toScheduledWorkout(id: string, raw: DocData): ScheduledWorkout |
   const exerciseIds = [...new Set(stored.map(canonicalExerciseId))];
 
   const status = toStatus(raw.status);
+  const carriedLines = toPlanLines(raw.carriedLines);
 
   return {
     id,
@@ -89,6 +90,7 @@ export function toScheduledWorkout(id: string, raw: DocData): ScheduledWorkout |
     createdAt: toDate(raw.createdAt) ?? new Date(0),
     sharedPlanId: optionalId(raw.sharedPlanId),
     groupId: optionalId(raw.groupId),
+    ...(carriedLines.length > 0 ? { carriedLines } : {}),
   };
 }
 
