@@ -8,6 +8,7 @@ import {
   getDoc,
   getDocs,
   onSnapshot,
+  orderBy,
   query,
   setDoc,
   updateDoc,
@@ -15,18 +16,20 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 
-import { type LeftoverPlan, mergeExerciseIds, type NextPlannedDay } from '@/lib/session/leftovers';
+import { type LeftoverPlan, mergeCarriedLines, type PlannedDay } from '@/lib/session/leftovers';
 import { getDb } from '@/services/firebase';
 import { toScheduledWorkout } from '@/services/firestore/home-mappers';
 import {
+  fromCarriedEntry,
   fromNewScheduledWorkout,
+  fromPlanLine,
   fromProgressSettings,
   fromWorkoutPlan,
   type NewScheduledWorkout,
 } from '@/services/firestore/planner-mappers';
 import type { ScheduledWorkout } from '@/types/planner';
 import type { ProgressSettings } from '@/types/progress';
-import type { WorkoutPlan } from '@/types/workout';
+import type { PlanLine, WorkoutPlan } from '@/types/workout';
 
 // What the planner, the template editor and onboarding write, plus the
 // Unscheduled tray. Paths, queries and shapes match the web app's
@@ -97,61 +100,100 @@ export async function deleteScheduledWorkout(userId: string, entry: ScheduledWor
   await deleteDoc(doc(getDb(), 'users', userId, 'scheduledWorkouts', entry.id));
 }
 
-/**
- * The next open planned day for a template, strictly after `afterDateKey`.
- * One equality query filtered in memory, so it needs no composite index — the
- * same read as the web's `findNextPlannedForPlan`.
- */
-export async function findNextPlannedForPlan(
+/** Open planned workouts between two days, soonest first. Reminders are left out. */
+export async function listOpenPlannedWorkouts(
   userId: string,
-  planId: string,
-  afterDateKey: string,
-): Promise<NextPlannedDay | null> {
+  fromKey: string,
+  toKey: string,
+): Promise<PlannedDay[]> {
   const entries = await getDocs(
-    query(collection(getDb(), 'users', userId, 'scheduledWorkouts'), where('planId', '==', planId)),
+    query(
+      collection(getDb(), 'users', userId, 'scheduledWorkouts'),
+      where('dateKey', '>=', fromKey),
+      where('dateKey', '<=', toKey),
+      orderBy('dateKey'),
+    ),
   );
 
-  let next: NextPlannedDay | null = null;
-  for (const document of entries.docs) {
+  return entries.docs.flatMap((document) => {
     const entry = toScheduledWorkout(document.id, document.data());
-    if (!entry || entry.status !== 'planned' || !entry.dateKey || entry.dateKey <= afterDateKey) continue;
-    if (!next || entry.dateKey < next.dateKey) next = { entryId: entry.id, label: entry.label, dateKey: entry.dateKey };
-  }
-  return next;
+    if (!entry?.dateKey || entry.status !== 'planned' || entry.exerciseIds.length === 0) return [];
+
+    const { id, label, dateKey, planId, exerciseIds } = entry;
+    return [{ entryId: id, label, dateKey, planId, exerciseIds }];
+  });
 }
 
-/** Adds exercises to an open planner entry, skipping ones it already has (at most 40). */
-export async function appendExercisesToScheduledWorkout(
-  userId: string,
-  entryId: string,
-  exerciseIds: readonly string[],
-): Promise<void> {
+/** Adds unfinished work to an open entry. What it already has stays, so a repeat changes nothing. */
+async function addCarriedLines(userId: string, entryId: string, lines: PlanLine[]): Promise<void> {
   const ref = doc(getDb(), 'users', userId, 'scheduledWorkouts', entryId);
   const snapshot = await getDoc(ref);
-  if (!snapshot.exists()) return;
+  const entry = snapshot.exists() ? toScheduledWorkout(entryId, snapshot.data()) : null;
+  if (!entry) throw new Error('That planned workout is gone.');
 
-  const stored = snapshot.data().exerciseIds;
-  const current = Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [];
+  const merged = mergeCarriedLines(entry, lines);
+  if (!merged) return;
+
   // status and sessionId backfill entries made before those fields existed; the rules need them.
-  await updateDoc(ref, { exerciseIds: mergeExerciseIds(current, exerciseIds), status: 'planned', sessionId: null });
+  await updateDoc(ref, {
+    exerciseIds: merged.exerciseIds,
+    carriedLines: merged.carriedLines.map(fromPlanLine),
+    status: 'planned',
+    sessionId: null,
+  });
+}
+
+/** Saves unfinished work as its own entry. One already done or skipped is left as it is. */
+async function saveCarriedEntry(
+  userId: string,
+  id: string,
+  entry: Parameters<typeof fromCarriedEntry>[0],
+): Promise<void> {
+  const ref = doc(getDb(), 'users', userId, 'scheduledWorkouts', id);
+  // Offline this throws when nothing is cached: then there is nothing to protect.
+  const snapshot = await getDoc(ref).catch(() => null);
+  const existing = snapshot?.exists() ? toScheduledWorkout(id, snapshot.data()) : null;
+  if (existing && existing.status !== 'planned') return;
+
+  await setDoc(ref, fromCarriedEntry(entry));
 }
 
 /**
- * Where Finish sends the leftovers: some onto the next planned day, the rest
- * into one Unscheduled entry. Each write stands alone, so one failing does not
- * stop the other.
+ * Where Finish sends the leftovers: some to the chosen day, the rest to one
+ * Unscheduled entry. New entries are named after the workout's start, as on
+ * the web, so running this again rewrites them instead of adding more. Both
+ * writes are tried before a failure is reported.
  */
 export async function saveLeftoverPlan(userId: string, plan: LeftoverPlan): Promise<void> {
-  const writes: Promise<unknown>[] = [];
-  if (plan.next && plan.nextIds.length > 0) {
-    writes.push(appendExercisesToScheduledWorkout(userId, plan.next.entryId, plan.nextIds));
-  }
-  if (plan.laterIds.length > 0) {
+  const { destination, nextLines, laterLines, label, startedAt } = plan;
+  const writes: Promise<void>[] = [];
+
+  if (nextLines.length > 0) {
     writes.push(
-      addScheduledWorkout(userId, { dateKey: null, label: plan.laterLabel, planId: null, exerciseIds: plan.laterIds }),
+      destination.kind === 'planned'
+        ? addCarriedLines(userId, destination.day.entryId, nextLines)
+        : saveCarriedEntry(userId, `leftover-${startedAt.getTime()}-day`, {
+            dateKey: destination.dateKey,
+            label,
+            lines: nextLines,
+            startedAt,
+          }),
     );
   }
-  await Promise.allSettled(writes);
+  if (laterLines.length > 0) {
+    writes.push(
+      saveCarriedEntry(userId, `leftover-${startedAt.getTime()}-later`, {
+        dateKey: null,
+        label,
+        lines: laterLines,
+        startedAt,
+      }),
+    );
+  }
+
+  const results = await Promise.allSettled(writes);
+  const failed = results.find((result) => result.status === 'rejected');
+  if (failed) throw failed.reason;
 }
 
 /** The lifter's planner entries linked to one plan together. */

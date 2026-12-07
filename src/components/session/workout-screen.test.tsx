@@ -3,9 +3,10 @@ import { router } from 'expo-router';
 
 import { WorkoutScreen } from '@/components/session/workout-screen';
 import { useSession } from '@/contexts/session';
+import { addDays, dateKey } from '@/lib/date-keys';
 import { bench, dips, fly, line, log, session } from '@/lib/session/session-test-helpers';
 import { confirm } from '@/services/confirm';
-import { findNextPlannedForPlan, saveLeftoverPlan } from '@/services/firestore/planner-repository';
+import { listOpenPlannedWorkouts, saveLeftoverPlan } from '@/services/firestore/planner-repository';
 import { syncGroups } from '@/services/group-sync';
 import {
   deleteSession,
@@ -67,7 +68,7 @@ beforeEach(() => {
     return jest.fn();
   });
   mockedUpdate.mockResolvedValue(undefined);
-  jest.mocked(findNextPlannedForPlan).mockResolvedValue(null);
+  jest.mocked(listOpenPlannedWorkouts).mockResolvedValue([]);
   jest.mocked(saveLeftoverPlan).mockResolvedValue(undefined);
   mockedDelete.mockResolvedValue(undefined);
   mockedConfirm.mockResolvedValue(true);
@@ -176,24 +177,32 @@ describe('a workout in progress', () => {
   });
 
   it('asks where untouched exercises go, and sends them to the next planned day', async () => {
-    const next = { entryId: 'e9', label: 'Push day', dateKey: '2026-11-30' };
-    jest.mocked(findNextPlannedForPlan).mockResolvedValue(next);
+    const day = {
+      entryId: 'e9',
+      label: 'Push day',
+      dateKey: '2026-11-30',
+      planId: 'push',
+      exerciseIds: ['custom-bench'],
+    };
+    jest.mocked(listOpenPlannedWorkouts).mockResolvedValue([day]);
     await render(<WorkoutScreen session={{ ...live(), planId: 'push' }} mode="live" />);
 
     await user().press(screen.getByRole('button', { name: 'Finish workout' }));
     expect(await screen.findByText(/’s in\.$/)).toBeTruthy();
     expect(screen.getByText('You didn’t get to these')).toBeTruthy();
-    expect(await screen.findByRole('tab', { name: 'Next time' })).toBeTruthy();
+    // Bench has a set to go, but the planned day already has bench.
+    expect(await screen.findByText('1 set left · already in Push day')).toBeTruthy();
     const buttons = screen.getAllByRole('button', { name: 'Finish workout' });
     await user().press(buttons[buttons.length - 1]);
 
-    expect(findNextPlannedForPlan).toHaveBeenCalledWith('user-1', 'push', expect.any(String));
-    expect(saveLeftoverPlan).toHaveBeenCalledWith('user-1', {
-      next,
-      nextIds: ['custom-fly'],
-      laterIds: [],
-      laterLabel: expect.stringMatching(/^Leftovers from /),
-    });
+    expect(saveLeftoverPlan).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        destination: { kind: 'planned', day },
+        nextLines: [expect.objectContaining({ exerciseId: 'custom-fly', targetSets: 1 })],
+        laterLines: [],
+      }),
+    );
     expect(lastSave()).toMatchObject({ status: 'completed' });
   });
 
@@ -201,15 +210,51 @@ describe('a workout in progress', () => {
     await render(<WorkoutScreen session={live()} mode="live" />);
 
     await user().press(screen.getByRole('button', { name: 'Finish workout' }));
-    expect(screen.queryByRole('tab', { name: 'Next time' })).toBeNull();
     await user().press(screen.getByRole('button', { name: 'Keep going' }));
     expect(mockedUpdate.mock.calls.some((call) => call[2].status === 'completed')).toBe(false);
 
     await finishWithLeftovers();
     expect(saveLeftoverPlan).toHaveBeenCalledWith(
       'user-1',
-      expect.objectContaining({ next: null, laterIds: ['custom-fly'] }),
+      expect.objectContaining({
+        nextLines: [],
+        laterLines: [
+          expect.objectContaining({ exerciseId: 'custom-bench', targetSets: 1 }),
+          expect.objectContaining({ exerciseId: 'custom-fly', targetSets: 1 }),
+        ],
+      }),
     );
+  });
+
+  it('puts leftovers in a new workout on the day picked', async () => {
+    await render(<WorkoutScreen session={live()} mode="live" />);
+
+    await user().press(screen.getByRole('button', { name: 'Finish workout' }));
+    await user().press(await screen.findByRole('button', { name: /^Next time is .*New workout/ }));
+    const days = screen.getAllByRole('button', { name: /^\w{3}, .*New workout$/ });
+    expect(days).toHaveLength(7);
+    await user().press(days[2]);
+    for (const tab of screen.getAllByRole('tab', { name: 'Next time' })) await user().press(tab);
+    const buttons = screen.getAllByRole('button', { name: 'Finish workout' });
+    await user().press(buttons[buttons.length - 1]);
+
+    const plan = jest.mocked(saveLeftoverPlan).mock.calls.at(-1)?.[1];
+    expect(plan?.destination).toEqual({ kind: 'day', dateKey: addDays(dateKey(new Date()), 3) });
+    expect(plan?.nextLines).toHaveLength(2);
+  });
+
+  it('offers another go when the leftovers do not save', async () => {
+    jest.mocked(saveLeftoverPlan).mockRejectedValueOnce(new Error('denied'));
+    const before = jest.mocked(saveLeftoverPlan).mock.calls.length;
+    await render(<WorkoutScreen session={live()} mode="live" />);
+
+    await finishWithLeftovers();
+
+    expect(mockedConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ confirmLabel: 'Try again' }),
+    );
+    expect(jest.mocked(saveLeftoverPlan).mock.calls.length - before).toBe(2);
+    expect(lastSave()).toMatchObject({ status: 'completed' });
   });
 
   it('writes nothing more once it has finished', async () => {
