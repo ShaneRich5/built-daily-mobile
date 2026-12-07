@@ -7,12 +7,14 @@ import {
   muscleGroupLabel,
   searchCatalog,
 } from '@/lib/exercise-catalog';
+import { favoriteExercises } from '@/lib/favorite-exercises';
 
 /**
  * Which slice of exercises the search sheet is showing: what past workouts
- * suggest, what was done recently, everything, or one muscle group.
+ * suggest, what was done recently, what is starred, everything, or one muscle
+ * group.
  */
-export type ExerciseFilter = 'suggested' | 'recent' | 'all' | MuscleGroup;
+export type ExerciseFilter = 'suggested' | 'recent' | 'favorites' | 'all' | MuscleGroup;
 
 /** The muscle groups offered as filter chips, in browsing order. */
 const GROUP_FILTERS: readonly MuscleGroup[] = [
@@ -26,20 +28,25 @@ const GROUP_FILTERS: readonly MuscleGroup[] = [
 ];
 
 function isGroup(filter: ExerciseFilter): filter is MuscleGroup {
-  return filter !== 'suggested' && filter !== 'recent' && filter !== 'all';
+  return (
+    filter !== 'suggested' && filter !== 'recent' && filter !== 'favorites' && filter !== 'all'
+  );
 }
 
 /**
  * The filter chips to show. "Suggested" and "Recent" only appear when there is
- * something behind them — a new lifter has neither.
+ * something behind them — a new lifter has neither. "Favorites" shows whenever
+ * stars do, so an empty one can say how to fill it.
  */
 export function exerciseFilters(
   suggested: readonly CatalogExercise[],
   recent: readonly CatalogExercise[],
+  showFavorites = false,
 ): { id: ExerciseFilter; label: string }[] {
   return [
     ...(suggested.length > 0 ? [{ id: 'suggested' as const, label: 'Suggested' }] : []),
     ...(recent.length > 0 ? [{ id: 'recent' as const, label: 'Recent' }] : []),
+    ...(showFavorites ? [{ id: 'favorites' as const, label: 'Favorites' }] : []),
     { id: 'all' as const, label: 'All' },
     ...GROUP_FILTERS.map((group) => ({ id: group, label: muscleGroupLabel(group) })),
   ];
@@ -67,11 +74,13 @@ export function exerciseSearchResults({
   filter,
   suggested,
   recent,
+  favoriteIds = new Set(),
 }: {
   query: string;
   filter: ExerciseFilter;
   suggested: readonly CatalogExercise[];
   recent: readonly CatalogExercise[];
+  favoriteIds?: ReadonlySet<string>;
 }): CatalogExercise[] {
   const searching = query.trim().length > 0;
 
@@ -79,6 +88,7 @@ export function exerciseSearchResults({
   if (searching) base = searchCatalog(query);
   else if (filter === 'suggested') base = suggested;
   else if (filter === 'recent') base = recent;
+  else if (filter === 'favorites') base = favoriteExercises(favoriteIds);
   else base = EXERCISE_CATALOG;
 
   return isGroup(filter) ? base.filter((exercise) => exerciseGroup(exercise) === filter) : [...base];

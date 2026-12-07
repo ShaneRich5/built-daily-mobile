@@ -5,14 +5,16 @@ import { ExerciseCatalogList } from '@/components/exercise-catalog-list';
 import { ThemedText } from '@/components/themed-text';
 import { PageHeader } from '@/components/ui/page-header';
 import { Screen } from '@/components/ui/screen';
+import { useFavorites } from '@/hooks/use-favorites';
 
 /**
- * Browsing the exercise catalog, read-only. Reached from the account menu on
+ * Browsing the exercise catalog and starring favorites. Reached from the account menu on
  * Home; picking an exercise for a workout happens in the workout's own search
  * sheet.
  */
 export default function ExerciseCatalogScreen() {
   const [query, setQuery] = useState('');
+  const favorites = useFavorites();
 
   return (
     <Screen scroll={false} edges={['top']}>
@@ -22,6 +24,7 @@ export default function ExerciseCatalogScreen() {
       <ExerciseCatalogList
         query={query}
         onChangeQuery={setQuery}
+        favorites={favorites}
         footer={
           <ThemedText type="small" themeColor="textSecondary" style={styles.footer}>
             Weights are logged in pounds. Anything the catalog is missing can be added to a

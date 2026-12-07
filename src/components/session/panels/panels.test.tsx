@@ -112,6 +112,45 @@ describe('ExerciseSearchPanel', () => {
     expect(screen.queryByRole('button', { name: first.name })).toBeNull();
   });
 
+  describe('favorites', () => {
+    const toggle = jest.fn();
+    const show = (ids: string[]) =>
+      render(
+        <ExerciseSearchPanel
+          mode={{ kind: 'add', afterName: null, room: 10 }}
+          suggested={[]}
+          recent={[]}
+          favorites={{ ids: new Set(ids), toggle, error: null }}
+          onAdd={jest.fn()}
+          onReplace={jest.fn()}
+        />,
+      );
+
+    it('stars an exercise without picking it', async () => {
+      await show([]);
+      await userEvent.press(screen.getByRole('button', { name: `Favorite ${first.name}` }));
+
+      expect(toggle).toHaveBeenCalledWith(first.id);
+      expect(screen.getByRole('button', { name: 'Pick exercises to add' })).toBeDisabled();
+    });
+
+    it('lists only starred exercises under Favorites', async () => {
+      await show([second.id]);
+      await userEvent.press(screen.getByRole('button', { name: 'Favorites' }));
+
+      expect(screen.getByRole('button', { name: `Favorite ${second.name}` })).toBeSelected();
+      expect(screen.queryByRole('button', { name: first.name })).toBeNull();
+    });
+
+    it('says how to add the first one, and leads back to the catalog', async () => {
+      await show([]);
+      await userEvent.press(screen.getByRole('button', { name: 'Favorites' }));
+      await userEvent.press(screen.getByRole('button', { name: 'Browse all exercises' }));
+
+      expect(screen.getByRole('button', { name: first.name })).toBeTruthy();
+    });
+  });
+
   it('adds a name the catalog does not have as a custom exercise', async () => {
     const onAdd = jest.fn();
     await render(

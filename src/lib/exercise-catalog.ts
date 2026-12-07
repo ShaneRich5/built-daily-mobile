@@ -307,6 +307,13 @@ export function canonicalExerciseId(id: string): string {
   return RETIRED_EXERCISE_IDS[id] ?? id;
 }
 
+/** Retired ids that now point at `keptId`. */
+export function retiredIdsFor(keptId: string): string[] {
+  return Object.entries(RETIRED_EXERCISE_IDS)
+    .filter(([, kept]) => kept === keptId)
+    .map(([retired]) => retired);
+}
+
 /**
  * For a stored line: swaps a retired id, and the old name saved with it, for
  * the kept catalog entry. Lines with current or custom ids pass through.
