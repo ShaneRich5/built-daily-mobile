@@ -118,6 +118,7 @@ export function WorkoutScreen({ session, mode }: WorkoutScreenProps) {
   const workout = useLiveWorkout(session, { autosave: isLive });
   const { state, dispatch } = workout;
   const { sessions: pastSessions, isLoading: historyLoading } = useWorkoutHistory(session.id);
+  const favorites = useFavorites();
 
   const [panel, setPanel] = useState<Panel>(null);
   /** The exercise the details / move / swap sheet is about. */
@@ -126,7 +127,6 @@ export function WorkoutScreen({ session, mode }: WorkoutScreenProps) {
   const [searchKey, setSearchKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const { user } = useSession();
-  const favorites = useFavorites();
   /** Where "Next time" points on the leftovers sheet, and each exercise's choice. */
   const [leftovers, setLeftovers] = useState<{
     next: NextPlannedDay | null | 'loading';
