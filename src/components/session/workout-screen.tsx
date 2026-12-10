@@ -23,6 +23,7 @@ import {
   type MenuAction,
   MenuPanel,
   MoveExercisePanel,
+  RemoveExercisesPanel,
   ReorderPanel,
   SwapExercisePanel,
 } from '@/components/session/panels/list-panels';
@@ -30,7 +31,7 @@ import { WorkoutDetailsPanel } from '@/components/session/panels/workout-details
 import { SessionActionBar } from '@/components/session/session-action-bar';
 import { EditHeader, LiveHeader, WorkoutTitleCard } from '@/components/session/session-header';
 import { ThemedText } from '@/components/themed-text';
-import { ArrowDownUpIcon, NotebookPenIcon, Trash2Icon } from '@/components/ui/icons';
+import { ArrowDownUpIcon, ListXIcon, NotebookPenIcon, Trash2Icon } from '@/components/ui/icons';
 import { SectionLabel } from '@/components/ui/section-label';
 import { SheetHost, type SheetSize } from '@/components/ui/sheet';
 import { MaxContentWidth } from '@/constants/theme';
@@ -46,6 +47,7 @@ import {
   suggestedForSearch,
   suggestNextExercises,
 } from '@/lib/session/exercise-suggestions';
+import { removableFromExercises } from '@/lib/session/removable-exercises';
 import {
   countDoneSets,
   exerciseProgress,
@@ -73,11 +75,19 @@ type Panel =
   | 'details'
   | 'move'
   | 'reorder'
+  | 'remove'
   | 'workout'
   | 'menu'
   | null;
 
-const TALL_PANELS: ReadonlySet<Panel> = new Set(['add', 'addMaybe', 'swapSearch', 'details', 'reorder']);
+const TALL_PANELS: ReadonlySet<Panel> = new Set([
+  'add',
+  'addMaybe',
+  'swapSearch',
+  'details',
+  'reorder',
+  'remove',
+]);
 
 type WorkoutScreenProps = {
   /** Seeds the screen once; see `useLiveWorkout` for why later snapshots are ignored. */
@@ -209,6 +219,12 @@ export function WorkoutScreen({ session, mode }: WorkoutScreenProps) {
     setPanel(null);
   };
 
+  /** Several at once; the panel has already asked if any had logged sets. */
+  const removeExercises = (lineIds: string[]) => {
+    dispatch({ type: 'removeExercises', lineIds });
+    setPanel(null);
+  };
+
   const removeSet = async (lineId: string, setIndex: number, name: string, set: SetRow | undefined) => {
     // An empty row goes without a question; one with numbers in it is asked about.
     if (set && !setRowIsBlank(set)) {
@@ -293,6 +309,12 @@ export function WorkoutScreen({ session, mode }: WorkoutScreenProps) {
       icon: ArrowDownUpIcon,
       disabled: planItems.length < 2,
       onPress: () => setPanel('reorder'),
+    },
+    {
+      label: 'Remove exercises',
+      icon: ListXIcon,
+      disabled: exercises.length === 0,
+      onPress: () => setPanel('remove'),
     },
     { label: 'Delete workout', icon: Trash2Icon, destructive: true, onPress: () => void deleteWorkout() },
   ];
@@ -547,6 +569,13 @@ export function WorkoutScreen({ session, mode }: WorkoutScreenProps) {
               setPanel(null);
             }}
             onCancel={closePanel}
+          />
+        ) : null}
+
+        {panel === 'remove' ? (
+          <RemoveExercisesPanel
+            exercises={removableFromExercises(exercises)}
+            onRemove={removeExercises}
           />
         ) : null}
 

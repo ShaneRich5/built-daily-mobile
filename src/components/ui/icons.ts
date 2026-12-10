@@ -36,6 +36,7 @@ export { default as HeartIcon } from 'lucide-react-native/icons/heart';
 export { default as HouseIcon } from 'lucide-react-native/icons/house';
 export { default as InboxIcon } from 'lucide-react-native/icons/inbox';
 export { default as ListChecksIcon } from 'lucide-react-native/icons/list-checks';
+export { default as ListXIcon } from 'lucide-react-native/icons/list-x';
 export { default as ListIcon } from 'lucide-react-native/icons/list';
 export { default as LogOutIcon } from 'lucide-react-native/icons/log-out';
 export { default as NotebookPenIcon } from 'lucide-react-native/icons/notebook-pen';

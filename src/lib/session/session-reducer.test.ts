@@ -246,6 +246,52 @@ describe('removeExercise', () => {
   });
 });
 
+describe('removeExercises', () => {
+  const all = () => [item(bench), item(fly), item(dips), item(plank)];
+
+  it('removes every picked exercise at once', () => {
+    const next = sessionReducer(state(all()), {
+      type: 'removeExercises',
+      lineIds: ['line-custom-fly', 'line-custom-plank'],
+    });
+
+    expect(ids(next)).toEqual(['custom-bench', 'custom-dips']);
+  });
+
+  it('opens the next remaining card when the open one is removed', () => {
+    const start = state(all(), { openLineId: 'line-custom-bench' });
+    const next = sessionReducer(start, {
+      type: 'removeExercises',
+      lineIds: ['line-custom-bench', 'line-custom-fly'],
+    });
+
+    expect(next.openLineId).toBe('line-custom-dips');
+  });
+
+  it('falls back to the last card when nothing comes after the open one', () => {
+    const start = state(all(), { openLineId: 'line-custom-dips' });
+    const next = sessionReducer(start, {
+      type: 'removeExercises',
+      lineIds: ['line-custom-dips', 'line-custom-plank'],
+    });
+
+    expect(next.openLineId).toBe('line-custom-fly');
+  });
+
+  it('leaves another open card alone', () => {
+    const start = state(all(), { openLineId: 'line-custom-bench' });
+    const next = sessionReducer(start, { type: 'removeExercises', lineIds: ['line-custom-fly'] });
+
+    expect(next.openLineId).toBe('line-custom-bench');
+  });
+
+  it('leaves the state as it was for ids that are not there', () => {
+    const start = state(all());
+
+    expect(sessionReducer(start, { type: 'removeExercises', lineIds: ['nope'] })).toBe(start);
+  });
+});
+
 describe('moveExercise', () => {
   const start = state([item(bench), item(fly), item(dips)]);
 

@@ -4,6 +4,7 @@ import { ExerciseDetailsPanel } from '@/components/session/panels/exercise-detai
 import { ExerciseSearchPanel } from '@/components/session/panels/exercise-search-panel';
 import {
   MoveExercisePanel,
+  RemoveExercisesPanel,
   ReorderPanel,
   SwapExercisePanel,
 } from '@/components/session/panels/list-panels';
@@ -11,6 +12,10 @@ import { WorkoutDetailsPanel } from '@/components/session/panels/workout-details
 import { cleanNumberInput } from '@/components/session/set-inputs';
 import { EXERCISE_CATALOG } from '@/lib/exercise-catalog';
 import { bench, dips, doneRow, fly, item, log, plank, row } from '@/lib/session/session-test-helpers';
+import { removableFromExercises } from '@/lib/session/removable-exercises';
+import { confirm } from '@/services/confirm';
+
+jest.mock('@/services/confirm');
 
 jest.mock('@/services/ids', () => ({
   newCustomExerciseId: () => 'custom-new',
@@ -212,6 +217,58 @@ describe('ReorderPanel', () => {
 
     expect(screen.getByRole('button', { name: 'Move Bench up' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Move Dips down' })).toBeDisabled();
+  });
+});
+
+describe('RemoveExercisesPanel', () => {
+  // Bench was done; the fly and dips were never started.
+  const exercises = removableFromExercises([
+    item(bench, { sets: [doneRow(), doneRow()] }),
+    item(fly),
+    item(dips, { section: 'maybe' }),
+  ]);
+
+  beforeEach(() => jest.mocked(confirm).mockReset());
+
+  it('picks every not-started exercise in one tap and removes them without asking', async () => {
+    const onRemove = jest.fn();
+    await render(<RemoveExercisesPanel exercises={exercises} onRemove={onRemove} />);
+
+    expect(screen.getByRole('button', { name: 'Pick exercises to remove' })).toBeDisabled();
+
+    await userEvent.press(screen.getByRole('button', { name: 'Select not started (2)' }));
+    await userEvent.press(screen.getByRole('button', { name: 'Remove 2 exercises' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onRemove).toHaveBeenCalledWith(['line-custom-fly', 'line-custom-dips']);
+  });
+
+  it('asks first when a picked exercise has logged sets', async () => {
+    jest.mocked(confirm).mockResolvedValue(false);
+    const onRemove = jest.fn();
+    await render(<RemoveExercisesPanel exercises={exercises} onRemove={onRemove} />);
+
+    await userEvent.press(screen.getByRole('button', { name: 'Bench, 2 sets' }));
+    await userEvent.press(screen.getByRole('button', { name: 'Remove 1 exercise' }));
+
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Remove 1 exercise?', destructive: true }),
+    );
+    expect(onRemove).not.toHaveBeenCalled();
+  });
+
+  it('toggles a row off again, and Clear empties the selection', async () => {
+    await render(<RemoveExercisesPanel exercises={exercises} onRemove={jest.fn()} />);
+
+    await userEvent.press(screen.getByRole('button', { name: 'Cable fly, Not started' }));
+    expect(screen.getByText('1 selected')).toBeOnTheScreen();
+
+    await userEvent.press(screen.getByRole('button', { name: 'Cable fly, Not started, selected' }));
+    expect(screen.getByText('None selected')).toBeOnTheScreen();
+
+    await userEvent.press(screen.getByRole('button', { name: 'Select not started (2)' }));
+    await userEvent.press(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByText('None selected')).toBeOnTheScreen();
   });
 });
 

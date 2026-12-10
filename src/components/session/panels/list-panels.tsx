@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -8,6 +9,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   ArrowUpToLineIcon,
+  CheckIcon,
   SearchIcon,
 } from '@/components/ui/icons';
 import { Pill } from '@/components/ui/pill';
@@ -22,6 +24,8 @@ import {
   summarizeSetRows,
   type SessionExercise,
 } from '@/lib/session/session-model';
+import type { RemovableExercise } from '@/lib/session/removable-exercises';
+import { confirm } from '@/services/confirm';
 
 // The short, list-shaped sheets of the workout screen. Each is a `SheetFrame`
 // to put inside the screen's one `SheetHost`.
@@ -180,6 +184,129 @@ export function ReorderPanel({ exercises, onMove, onDone }: ReorderPanelProps) {
   );
 }
 
+type RemoveExercisesPanelProps = {
+  exercises: readonly RemovableExercise[];
+  /** Saving (a finished workout saves straight away); blocks the button. */
+  busy?: boolean;
+  onRemove: (lineIds: string[]) => void;
+};
+
+const exercisesLabel = (count: number) => `${count} exercise${count === 1 ? '' : 's'}`;
+
+/**
+ * Pick several exercises and remove them in one go — the leftovers of a plan
+ * only half done. "Select not started" picks those in one tap. Mounted fresh
+ * on every open, so the selection starts empty.
+ */
+export function RemoveExercisesPanel({ exercises, busy = false, onRemove }: RemoveExercisesPanelProps) {
+  const theme = useTheme();
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+
+  const notStartedIds = exercises.filter((item) => item.notStarted).map((item) => item.lineId);
+  const allNotStartedPicked = notStartedIds.length > 0 && notStartedIds.every((id) => selected.has(id));
+  const picked = exercises.filter((item) => selected.has(item.lineId));
+  const pickedWithSets = picked.filter((item) => !item.notStarted).length;
+
+  const toggle = (lineId: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(lineId)) next.delete(lineId);
+      else next.add(lineId);
+      return next;
+    });
+
+  const toggleNotStarted = () =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of notStartedIds) {
+        if (allNotStartedPicked) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+
+  const remove = async () => {
+    if (picked.length === 0 || busy) return;
+
+    // Logged sets go with their exercise, so that is asked about first.
+    if (pickedWithSets > 0) {
+      const ok = await confirm({
+        title: `Remove ${exercisesLabel(picked.length)}?`,
+        message: `${pickedWithSets === 1 ? '1 of them has' : `${pickedWithSets} of them have`} logged sets, which are removed too.`,
+        confirmLabel: 'Remove',
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+
+    onRemove(picked.map((item) => item.lineId));
+  };
+
+  return (
+    <SheetFrame
+      fill
+      title="Remove exercises"
+      subtitle="Pick the ones you didn't do. Their sets and notes go too."
+      footer={
+        <Button
+          label={picked.length === 0 ? 'Pick exercises to remove' : `Remove ${exercisesLabel(picked.length)}`}
+          variant="danger"
+          size="lg"
+          disabled={picked.length === 0}
+          busy={busy}
+          onPress={() => void remove()}
+        />
+      }>
+      <View style={styles.removeTools}>
+        <ThemedText type="caption" accessibilityLiveRegion="polite">
+          {picked.length === 0 ? 'None selected' : `${picked.length} selected`}
+        </ThemedText>
+        <View style={styles.removeToolButtons}>
+          {notStartedIds.length > 0 ? (
+            <Button
+              label={allNotStartedPicked ? 'Unselect not started' : `Select not started (${notStartedIds.length})`}
+              variant="secondary"
+              size="sm"
+              onPress={toggleNotStarted}
+            />
+          ) : null}
+          {selected.size > 0 ? (
+            <Button label="Clear" variant="secondary" size="sm" onPress={() => setSelected(new Set())} />
+          ) : null}
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.rows}>
+        {exercises.map((item) => {
+          const isPicked = selected.has(item.lineId);
+
+          return (
+            <ActionRow
+              key={item.lineId}
+              label={item.name}
+              detail={item.detail}
+              selected={isPicked}
+              accessibilityLabel={`${item.name}, ${item.detail}${isPicked ? ', selected' : ''}`}
+              onPress={() => toggle(item.lineId)}
+              leading={
+                <View
+                  style={[
+                    styles.ring,
+                    isPicked
+                      ? { backgroundColor: theme.tint, borderColor: theme.tint }
+                      : { borderColor: theme.borderStrong },
+                  ]}>
+                  {isPicked ? <CheckIcon size={14} color={theme.onTint} strokeWidth={3} /> : null}
+                </View>
+              }
+            />
+          );
+        })}
+      </ScrollView>
+    </SheetFrame>
+  );
+}
+
 type SwapExercisePanelProps = {
   item: SessionExercise;
   onSwap: (exercise: CatalogExercise) => void;
@@ -258,6 +385,25 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
     paddingHorizontal: 10,
     paddingTop: 12,
+  },
+  removeTools: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 8,
+    justifyContent: 'space-between',
+    paddingBottom: 8,
+  },
+  removeToolButtons: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  ring: {
+    alignItems: 'center',
+    borderRadius: Radius.full,
+    borderWidth: 1.5,
+    height: 24,
+    justifyContent: 'center',
+    width: 24,
   },
   reorder: {
     gap: 8,
