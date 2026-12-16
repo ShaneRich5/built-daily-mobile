@@ -1,7 +1,7 @@
 import { type CatalogExercise, findCatalogExercise } from '@/lib/exercise-catalog';
 import { deriveCounters, EMPTY_SET, MAX_SESSION_LINES } from '@/lib/session-edit';
 import type { ScheduledWorkout } from '@/types/planner';
-import type { SessionLine, SetLog, WorkoutPlan, WorkoutSession } from '@/types/workout';
+import type { PlanLine, SessionLine, SetLog, WorkoutPlan, WorkoutSession } from '@/types/workout';
 
 /** A session that has not been written yet, so it has no id of its own. */
 export type NewSession = Omit<WorkoutSession, 'id'>;
@@ -59,7 +59,17 @@ export function sessionFromPlan(
   now: Date,
   newLineId: LineIdFactory,
 ): NewSession {
-  const lines: SessionLine[] = plan.lines.slice(0, MAX_SESSION_LINES).map((planLine) => ({
+  return fromPlanLines(plan.lines, plan.name.trim() || defaultSessionTitle(now), plan.id, now, newLineId);
+}
+
+function fromPlanLines(
+  planned: PlanLine[],
+  title: string,
+  planId: string | null,
+  now: Date,
+  newLineId: LineIdFactory,
+): NewSession {
+  const lines: SessionLine[] = planned.slice(0, MAX_SESSION_LINES).map((planLine) => ({
     lineId: newLineId(),
     exerciseId: planLine.exerciseId,
     nameSnapshot: planLine.nameSnapshot,
@@ -72,13 +82,13 @@ export function sessionFromPlan(
   }));
 
   const notes = Object.fromEntries(
-    plan.lines
+    planned
       .slice(0, MAX_SESSION_LINES)
       .map((planLine, index) => [lines[index].lineId, planLine.notes])
       .filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
   );
 
-  const session = sessionWithLines(lines, now, plan.name.trim() || defaultSessionTitle(now), plan.id);
+  const session = sessionWithLines(lines, now, title, planId);
 
   return {
     ...session,
@@ -87,29 +97,45 @@ export function sessionFromPlan(
 }
 
 /**
- * A workout built from a planner entry that has no template of the lifter's own
- * behind it — a starter plan, or one whose template was since deleted. The
- * entry carries only exercise ids, so each is looked up in the catalog and
- * opens with one empty set; an id the catalog does not know is left out, since
- * there is no name to show for it.
- *
- * `planId` is kept only when it is a real template id. A `starter-*` id names a
- * built-in plan, not a document, and nothing could be looked up by it later.
+ * A carried line replaces one matching template occurrence. Other template
+ * lines keep their defaults. Additional carried exercises follow the template.
+ * Without a template, keep the entry order and use catalog defaults for plain IDs.
  */
 export function sessionFromPlanned(
-  entry: Pick<ScheduledWorkout, 'label' | 'planId' | 'exerciseIds'>,
+  entry: Pick<ScheduledWorkout, 'label' | 'planId' | 'exerciseIds' | 'carriedLines'>,
   now: Date,
   newLineId: LineIdFactory,
+  plan?: WorkoutPlan,
 ): NewSession {
-  const lines = entry.exerciseIds
-    .slice(0, MAX_SESSION_LINES)
-    .map(findCatalogExercise)
-    .filter((exercise): exercise is CatalogExercise => exercise !== undefined)
-    .map((exercise) => newSessionLine(exercise, newLineId()));
+  const remaining = [...(entry.carriedLines ?? [])];
+  const title = entry.label.trim() || plan?.name || defaultSessionTitle(now);
 
+  function takeCarried(id: string) {
+    const index = remaining.findIndex((line) => line.exerciseId === id);
+    return index < 0 ? undefined : remaining.splice(index, 1)[0];
+  }
+
+  if (plan) {
+    const lines = plan.lines.map((line) => takeCarried(line.exerciseId) ?? line);
+    return fromPlanLines([...lines, ...remaining], title, plan.id, now, newLineId);
+  }
+
+  const lines = entry.exerciseIds.slice(0, MAX_SESSION_LINES).flatMap((id): PlanLine[] => {
+    const carried = takeCarried(id);
+    if (carried) return [carried];
+    const exercise = findCatalogExercise(id);
+    if (!exercise) return [];
+    return [{
+      lineId: id,
+      exerciseId: exercise.id,
+      nameSnapshot: exercise.name,
+      metric: exercise.metric,
+      targetSets: null,
+      notes: null,
+    }];
+  });
   const planId = entry.planId && !entry.planId.startsWith('starter-') ? entry.planId : null;
-
-  return sessionWithLines(lines, now, entry.label.trim() || defaultSessionTitle(now), planId);
+  return fromPlanLines(lines, title, planId, now, newLineId);
 }
 
 /** One more exercise to log, picked from the catalog or named by the user. */

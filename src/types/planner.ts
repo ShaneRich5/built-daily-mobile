@@ -1,3 +1,5 @@
+import type { PlanLine } from '@/types/workout';
+
 // Mirrors the web app's `lib/planner-types.ts`. docs/DATA_MODEL.md is the
 // contract between the two clients — change it there first.
 
@@ -18,6 +20,7 @@ export type ScheduledWorkout = {
   planId: string | null;
   /** The exercises to start with; empty for a plain reminder. */
   exerciseIds: string[];
+  carriedLines?: PlanLine[];
   status: ScheduledWorkoutStatus;
   /** The session that completed this entry; only ever set when `status` is `completed`. */
   sessionId: string | null;
