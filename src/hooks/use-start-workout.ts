@@ -94,10 +94,7 @@ export function useStartWorkout(): State {
   const startPlanned = useCallback(
     (entry: ScheduledWorkout, plan?: WorkoutPlan) =>
       begin(
-        (now) =>
-          plan
-            ? { ...sessionFromPlan(plan, now, newLineId), title: entry.label.trim() || plan.name }
-            : sessionFromPlanned(entry, now, newLineId),
+        (now) => sessionFromPlanned(entry, now, newLineId, plan),
         plan?.id ?? null,
       ),
     [begin],

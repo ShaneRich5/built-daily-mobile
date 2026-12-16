@@ -129,7 +129,7 @@ export function toWorkoutSession(id: string, raw: DocData): WorkoutSession {
   };
 }
 
-function toPlanLine(raw: DocData): PlanLine {
+export function toPlanLine(raw: DocData): PlanLine {
   return {
     lineId: String(raw.lineId ?? ''),
     exerciseId: String(raw.exerciseId ?? ''),

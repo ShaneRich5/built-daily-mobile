@@ -8,6 +8,7 @@ import {
   sessionFromPlan,
   sessionFromPlanned,
 } from '@/lib/session-start';
+import { toScheduledWorkout } from '@/services/firestore/home-mappers';
 import type { PlanLine, WorkoutPlan } from '@/types/workout';
 
 /** Deterministic ids, so a session built from a plan can be asserted on. */
@@ -259,5 +260,63 @@ describe('newSessionLine', () => {
     first.sets[0].weight = 100;
 
     expect(second.sets[0].weight).toBeNull();
+  });
+});
+
+describe('web rollover entries', () => {
+  const alternate = { exerciseId: 'custom-b', nameSnapshot: 'Hold', metric: 'duration' };
+  const raw = {
+    label: 'Tomorrow',
+    exerciseIds: ['bench', 'custom-a'],
+    carriedLines: [
+      planLine({ targetSets: 2, notes: 'Pause' }),
+      {
+        ...planLine({ exerciseId: 'custom-a', nameSnapshot: 'Hang', metric: 'duration' }),
+        lineId: 'web-id',
+        section: 'maybe',
+        notes: 'Optional',
+        alternates: [alternate],
+      },
+    ],
+  };
+
+  it('starts fresh empty sets with notes keyed to new IDs and keeps custom Maybes', () => {
+    const entry = toScheduledWorkout('day', raw)!;
+    const session = sessionFromPlanned(entry, NOW, idFactory());
+    expect(session.lines.map((line) => line.sets.length)).toEqual([2, 3]);
+    expect(session.lines[0].section).toBeUndefined();
+    expect(session.lines[1]).toMatchObject({
+      exerciseId: 'custom-a', nameSnapshot: 'Hang', metric: 'duration',
+      section: 'maybe', alternates: [alternate],
+    });
+    expect(session.exerciseNotesByLineId).toEqual({ 'line-1': 'Pause', 'line-2': 'Optional' });
+    expect(session.lines.flatMap((line) => line.sets).every((set) => !set.done && set.reps === null)).toBe(true);
+  });
+
+  it('overrides a template once, retains unrelated work and appends the extra exercise', () => {
+    const template = plan({ lines: [
+      planLine({ section: 'maybe', targetSets: 5, notes: 'Old' }),
+      planLine({ exerciseId: 'row', notes: 'Keep' }),
+    ] });
+    const entry = toScheduledWorkout('day', { ...raw, planId: template.id })!;
+    const session = sessionFromPlanned(entry, NOW, idFactory(), template);
+    expect(session.lines.map((line) => line.exerciseId)).toEqual(['bench', 'row', 'custom-a']);
+    expect(session.lines[0].sets).toHaveLength(2);
+    expect(session.lines[0].section).toBeUndefined();
+    expect(session.lines[2].section).toBe('maybe');
+    expect(session.exerciseNotesByLineId).toEqual({
+      'line-1': 'Pause', 'line-2': 'Keep', 'line-3': 'Optional',
+    });
+    expect(template.lines[0].targetSets).toBe(5);
+    expect(entry.carriedLines).toHaveLength(2);
+  });
+
+  it('ignores malformed or unlisted extras and keeps the catalog fallback', () => {
+    const entry = toScheduledWorkout('day', {
+      label: 'Plain', exerciseIds: [EXERCISE_CATALOG[0].id],
+      carriedLines: [null, {}, { exerciseId: EXERCISE_CATALOG[0].id }, raw.carriedLines[1]],
+    })!;
+    expect(entry.carriedLines).toBeUndefined();
+    expect(sessionFromPlanned(entry, NOW, idFactory()).lines[0].sets).toHaveLength(1);
   });
 });
