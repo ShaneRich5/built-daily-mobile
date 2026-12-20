@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CalendarFeedCard } from '@/components/settings/calendar-feed-card';
 import { HealthDataCard } from '@/components/settings/health-data-card';
+import { PublicProfileCard } from '@/components/settings/public-profile-card';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -13,15 +14,17 @@ import { MaxContentWidth } from '@/constants/theme';
 import { useSession } from '@/contexts/session';
 import { useCalendarFeed } from '@/hooks/use-calendar-feed';
 import { useHealthSync } from '@/hooks/use-health-sync';
+import { usePublicProfile } from '@/hooks/use-public-profile';
 import { useTheme } from '@/hooks/use-theme';
 import { signOut } from '@/services/auth';
 
-/** Settings: the account, the planner's calendar link, and health data. */
+/** Settings: the account, the planner's calendar link, health data and the public profile. */
 export function SettingsScreen() {
   const theme = useTheme();
   const { user } = useSession();
   const calendar = useCalendarFeed();
   const health = useHealthSync();
+  const sharing = usePublicProfile();
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -60,6 +63,15 @@ export function SettingsScreen() {
           onSyncNow={() => void health.syncNow()}
           onDisconnect={() => void health.disconnect()}
           onOpenSettings={() => void health.openSettings()}
+        />
+
+        <PublicProfileCard
+          isLoaded={sharing.isLoaded}
+          isPublic={sharing.isPublic}
+          busy={sharing.busy}
+          error={sharing.error}
+          shareUrl={sharing.shareUrl}
+          onToggle={(next) => void sharing.toggle(next)}
         />
 
         <Card radius="xl" style={styles.card}>
