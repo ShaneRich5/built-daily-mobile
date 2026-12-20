@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CalendarFeedCard } from '@/components/settings/calendar-feed-card';
+import { HealthDataCard } from '@/components/settings/health-data-card';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -11,14 +12,16 @@ import { ArrowLeftIcon, LogOutIcon } from '@/components/ui/icons';
 import { MaxContentWidth } from '@/constants/theme';
 import { useSession } from '@/contexts/session';
 import { useCalendarFeed } from '@/hooks/use-calendar-feed';
+import { useHealthSync } from '@/hooks/use-health-sync';
 import { useTheme } from '@/hooks/use-theme';
 import { signOut } from '@/services/auth';
 
-/** Settings: the account, and the planner's calendar link. */
+/** Settings: the account, the planner's calendar link, and health data. */
 export function SettingsScreen() {
   const theme = useTheme();
   const { user } = useSession();
   const calendar = useCalendarFeed();
+  const health = useHealthSync();
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -44,6 +47,19 @@ export function SettingsScreen() {
           busy={calendar.busy}
           error={calendar.error}
           onCreate={() => void calendar.create()}
+        />
+
+        <HealthDataCard
+          isLoaded={health.isLoaded}
+          status={health.status}
+          source={health.source}
+          busy={health.busy}
+          error={health.error}
+          notice={health.notice}
+          onConnect={() => void health.connect()}
+          onSyncNow={() => void health.syncNow()}
+          onDisconnect={() => void health.disconnect()}
+          onOpenSettings={() => void health.openSettings()}
         />
 
         <Card radius="xl" style={styles.card}>

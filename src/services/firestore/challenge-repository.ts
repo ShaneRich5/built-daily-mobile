@@ -1,9 +1,11 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   deleteField,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   setDoc,
@@ -21,7 +23,7 @@ import {
   toDailyMetricsDay,
 } from '@/services/firestore/challenge-mappers';
 import type { ChallengeRule, NewChallenge, SavedChallenge } from '@/types/challenge';
-import type { DailyMetricKey, DailyMetricsDay } from '@/types/daily-metric';
+import type { DailyMetricKey, DailyMetricSource, DailyMetricsDay } from '@/types/daily-metric';
 
 // Step challenges, `users/{uid}/challenges`, and the day docs their progress
 // is derived from, `users/{uid}/dailyMetrics/{YYYY-MM-DD}`. Paths, queries and
@@ -171,4 +173,35 @@ export async function setManualDailyMetric(
   const metrics = write.metrics as Record<string, { sources: Record<string, unknown> }>;
   metrics[metric].sources.manual = deleteField();
   await setDoc(ref, write, { merge: true });
+}
+
+/**
+ * Every day that has a number from `source`. A single-field query on the
+ * nested value, which Firestore indexes automatically.
+ */
+export async function listDailyMetricsWithSource(
+  userId: string,
+  source: DailyMetricSource,
+): Promise<DailyMetricsDay[]> {
+  const days = query(
+    collection(getDb(), 'users', userId, 'dailyMetrics'),
+    where(`metrics.steps.sources.${source}.value`, '>=', 0),
+  );
+  const snapshot = await getDocs(days);
+  const rows: DailyMetricsDay[] = [];
+  for (const document of snapshot.docs) {
+    const day = toDailyMetricsDay(document.id, document.data());
+    if (day) rows.push(day);
+  }
+  return rows;
+}
+
+/**
+ * Deletes a whole day. Used when a source is disconnected: the rules don't
+ * let the app remove a synced source's key in place, so the day is deleted
+ * and what should stay is written back (see `planSourceRemoval`).
+ */
+export async function deleteDailyMetricsDay(userId: string, dateKey: string): Promise<void> {
+  if (!DATE_KEY.test(dateKey)) throw new Error(`Not a day: ${dateKey}`);
+  await deleteDoc(doc(getDb(), 'users', userId, 'dailyMetrics', dateKey));
 }
