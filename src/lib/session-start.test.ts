@@ -7,6 +7,7 @@ import {
   newSessionLine,
   sessionFromPlan,
   sessionFromPlanned,
+  withCarriedLines,
 } from '@/lib/session-start';
 import type { PlanLine, WorkoutPlan } from '@/types/workout';
 
@@ -259,5 +260,45 @@ describe('newSessionLine', () => {
     first.sets[0].weight = 100;
 
     expect(second.sets[0].weight).toBeNull();
+  });
+});
+
+describe('unfinished work carried to a planned day', () => {
+  const carried = {
+    lineId: 'old',
+    exerciseId: 'custom-fly',
+    nameSnapshot: 'My fly',
+    metric: 'weight_reps' as const,
+    targetSets: 2,
+    notes: 'Slow',
+    section: 'maybe' as const,
+  };
+
+  it('opens with the sets left, the note and the section, custom moves included', () => {
+    const session = sessionFromPlanned(
+      { label: 'Leftovers', planId: null, exerciseIds: ['squat', 'custom-fly'], carriedLines: [carried] },
+      NOW,
+      idFactory(),
+    );
+
+    expect(session.lines).toHaveLength(2);
+    expect(session.lines[1]).toMatchObject({ nameSnapshot: 'My fly', section: 'maybe' });
+    expect(session.lines[1].sets).toHaveLength(2);
+    expect(session.exerciseNotesByLineId).toEqual({ [session.lines[1].lineId]: 'Slow' });
+  });
+
+  it('joins the template’s exercises without repeating one', () => {
+    const plan = {
+      id: 'p',
+      name: 'Push',
+      source: 'custom' as const,
+      createdAt: NOW,
+      updatedAt: NOW,
+      lines: [{ ...carried, exerciseId: 'bench' }],
+    };
+
+    expect(withCarriedLines(plan, { carriedLines: [carried] }).lines).toHaveLength(2);
+    expect(withCarriedLines(plan, { carriedLines: plan.lines })).toBe(plan);
+    expect(withCarriedLines(plan, {})).toBe(plan);
   });
 });

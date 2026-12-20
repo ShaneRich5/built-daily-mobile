@@ -49,7 +49,32 @@ export function fromNewScheduledWorkout(entry: NewScheduledWorkout, now: Date): 
   };
 }
 
-function fromPlanLine(line: PlanLine): DocData {
+/**
+ * Unfinished work as its own planner entry → document data. `startedAt` is the
+ * workout's start: the rules keep `createdAt` fixed, so a retry has to write
+ * the same one.
+ */
+export function fromCarriedEntry(entry: {
+  dateKey: string | null;
+  label: string;
+  lines: readonly PlanLine[];
+  startedAt: Date;
+}): DocData {
+  const lines = entry.lines.slice(0, MAX_PLANNED_EXERCISES);
+
+  return {
+    dateKey: entry.dateKey,
+    label: entry.label.trim().slice(0, MAX_LABEL_LENGTH),
+    planId: null,
+    exerciseIds: lines.map((line) => line.exerciseId),
+    carriedLines: lines.map(fromPlanLine),
+    status: 'planned',
+    sessionId: null,
+    createdAt: entry.startedAt,
+  };
+}
+
+export function fromPlanLine(line: PlanLine): DocData {
   const notes = line.notes?.trim().slice(0, MAX_NOTE_LENGTH);
 
   return {
