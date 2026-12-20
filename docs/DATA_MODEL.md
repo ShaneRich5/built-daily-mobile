@@ -33,6 +33,7 @@ All mutable **personal** user data lives under:
 | `users/{userId}/activities/{activityId}` | Recreational / unstructured movement (walk, bike, tennis, …) — not a gym session |
 | `users/{userId}/groupMemberships/{groupId}` | Reverse index of accountability groups the user belongs to |
 | `users/{userId}/settings/progress` | Weekly workout goal, movement-days goal, optional goal body weight |
+| `users/{userId}/settings/favorites` | Starred exercises: `exerciseIds` (catalog ids, oldest star first, max 300) and `updatedAt`. Added and removed with `arrayUnion` / `arrayRemove`; readers map retired ids and skip unknown ones |
 | `users/{userId}/bodyWeight/{entryId}` | Scale check-ins (`dateKey`, `weightLbs`) |
 
 **Accountability groups** use top-level collections (membership-aware rules):
@@ -233,6 +234,7 @@ Types: [`lib/planner-types.ts`](../lib/planner-types.ts). Owners may create, upd
 | `createdAt` | `Timestamp` | `serverTimestamp()` on create; immutable on update |
 | `sharedPlanId` | `string \| null` (optional) | Set when the entry came from saying “I’m in” to a plan together; missing on ordinary entries |
 | `groupId` | `string \| null` (optional) | The group that plan lives in (always set together with `sharedPlanId`) |
+| `carriedLines` | `PlanLine[]` (optional) | Unfinished work rolled over from a workout: sets left (`targetSets`), note, section, alternates. Every line's exercise is also in `exerciseIds`; missing on ordinary entries. A new rollover entry's id is `leftover-{startedAtMs}-day` or `leftover-{startedAtMs}-later` and its `createdAt` is the workout's start, so a retry rewrites it |
 
 `ScheduledWorkoutEntry` is the same shape plus Firestore `id`. Updates go through `updateScheduledWorkout`, which always writes `status` and `sessionId` together so the pair stays consistent.
 

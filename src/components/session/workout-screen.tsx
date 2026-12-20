@@ -19,6 +19,7 @@ import {
 } from '@/components/session/maybe-section';
 import { ExerciseDetailsPanel } from '@/components/session/panels/exercise-details-panel';
 import { ExerciseSearchPanel } from '@/components/session/panels/exercise-search-panel';
+import { FinishLeftoversPanel } from '@/components/session/panels/finish-leftovers-panel';
 import {
   type MenuAction,
   MenuPanel,
@@ -35,6 +36,8 @@ import { ArrowDownUpIcon, ListXIcon, NotebookPenIcon, Trash2Icon } from '@/compo
 import { SectionLabel } from '@/components/ui/section-label';
 import { SheetHost, type SheetSize } from '@/components/ui/sheet';
 import { MaxContentWidth } from '@/constants/theme';
+import { useSession } from '@/contexts/session';
+import { useFavorites } from '@/hooks/use-favorites';
 import { useLiveWorkout } from '@/hooks/use-live-workout';
 import { useTheme } from '@/hooks/use-theme';
 import { useWorkoutHistory } from '@/hooks/use-workout-history';
@@ -55,6 +58,19 @@ import {
   MAX_SESSION_EXERCISES,
   volumeLine,
 } from '@/lib/session/session-model';
+import { addDays, dateKey } from '@/lib/date-keys';
+import {
+  buildLeftoverPlan,
+  defaultDestination,
+  defaultLeftoverChoices,
+  doneSummary,
+  type LeftoverChoice,
+  type LeftoverDestination,
+  leftoverExercises,
+  type LeftoverPlan,
+  type PlannedDay,
+  untouchedExercises,
+} from '@/lib/session/leftovers';
 import { fullIndexForSectionMove, nextUnfinishedAfter } from '@/lib/session/session-reducer';
 import { timeLabel } from '@/lib/session/session-summary';
 import {
@@ -64,7 +80,11 @@ import {
   type SetRow,
 } from '@/lib/session/set-row';
 import { confirm } from '@/services/confirm';
+import { listOpenPlannedWorkouts, saveLeftoverPlan } from '@/services/firestore/planner-repository';
 import type { WorkoutSession } from '@/types/workout';
+
+/** How far ahead Finish looks for planned workouts to add leftovers to, as on the web. */
+const LEFTOVER_LOOKAHEAD_DAYS = 60;
 
 /** Which sheet is showing. One host shows them all, so only one can be up. */
 type Panel =
@@ -78,6 +98,7 @@ type Panel =
   | 'remove'
   | 'workout'
   | 'menu'
+  | 'leftovers'
   | null;
 
 const TALL_PANELS: ReadonlySet<Panel> = new Set([
@@ -87,6 +108,7 @@ const TALL_PANELS: ReadonlySet<Panel> = new Set([
   'details',
   'reorder',
   'remove',
+  'leftovers',
 ]);
 
 type WorkoutScreenProps = {
@@ -107,6 +129,7 @@ export function WorkoutScreen({ session, mode }: WorkoutScreenProps) {
   const workout = useLiveWorkout(session, { autosave: isLive });
   const { state, dispatch } = workout;
   const { sessions: pastSessions, isLoading: historyLoading } = useWorkoutHistory(session.id);
+  const favorites = useFavorites();
 
   const [panel, setPanel] = useState<Panel>(null);
   /** The exercise the details / move / swap sheet is about. */
@@ -114,6 +137,14 @@ export function WorkoutScreen({ session, mode }: WorkoutScreenProps) {
   /** Bumped on every open so the search sheet starts fresh. */
   const [searchKey, setSearchKey] = useState(0);
   const [busy, setBusy] = useState(false);
+  const { user } = useSession();
+  /** The leftovers sheet: workouts to add to, where "Next time" points, and each choice. */
+  const [leftovers, setLeftovers] = useState<{
+    upcoming: PlannedDay[] | 'loading';
+    todayKey: string;
+    destination: LeftoverDestination;
+    choices: Record<string, LeftoverChoice>;
+  }>({ upcoming: 'loading', todayKey: '', destination: { kind: 'day', dateKey: '' }, choices: {} });
 
   const scroll = useRef<ScrollViewInstance>(null);
   /** Where the exercise list starts in the scroll content, and each card within it. */
@@ -261,7 +292,63 @@ export function WorkoutScreen({ session, mode }: WorkoutScreenProps) {
 
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
+  const leftoverItems = leftoverExercises(exercises);
+
+  /** Something left undone? Ask where it goes before saving. Only for a live workout. */
   const finish = async () => {
+    if (isLive && user && leftoverItems.length > 0) {
+      openLeftovers(user.uid);
+      return;
+    }
+    await saveFinished();
+  };
+
+  const openLeftovers = (uid: string) => {
+    const todayKey = dateKey(new Date());
+    setLeftovers((current) => ({ ...current, upcoming: 'loading', todayKey }));
+    setPanel('leftovers');
+    listOpenPlannedWorkouts(uid, addDays(todayKey, 1), addDays(todayKey, LEFTOVER_LOOKAHEAD_DAYS))
+      .catch((): PlannedDay[] => [])
+      .then((upcoming) => {
+        const destination = defaultDestination(upcoming, session.planId, todayKey);
+        setLeftovers({
+          upcoming,
+          todayKey,
+          destination,
+          choices: defaultLeftoverChoices(leftoverItems, destination.kind === 'planned'),
+        });
+      });
+  };
+
+  /** Safe to repeat, so a failed save offers another go. */
+  const saveLeftovers = async (uid: string, plan: LeftoverPlan): Promise<void> => {
+    try {
+      await saveLeftoverPlan(uid, plan);
+    } catch {
+      const retry = await confirm({
+        title: 'Your leftovers didn’t reach the planner',
+        message: 'The workout itself isn’t affected.',
+        confirmLabel: 'Try again',
+      });
+      if (retry) await saveLeftovers(uid, plan);
+    }
+  };
+
+  const finishWithLeftovers = async () => {
+    if (!user || leftovers.upcoming === 'loading') return;
+    // Not awaited: offline, Firestore only resolves once the writes reach the
+    // server, and the workout itself must always save straight away.
+    void saveLeftovers(
+      user.uid,
+      buildLeftoverPlan(leftoverItems, leftovers.choices, leftovers.destination, {
+        title,
+        startedAt: session.startedAt,
+      }),
+    );
+    await saveFinished();
+  };
+
+  const saveFinished = async () => {
     setBusy(true);
     // On success the document turns "completed" and the route swaps this
     // screen for the summary, so there is nowhere to navigate to.
@@ -513,8 +600,36 @@ export function WorkoutScreen({ session, mode }: WorkoutScreenProps) {
             }
             suggested={suggestedForSearch(pastSessions, current)}
             recent={recentExercises(pastSessions)}
+            favorites={favorites}
             onAdd={(picked) => addExercises(picked, panel === 'addMaybe' ? 'maybe' : 'plan')}
             onReplace={(next) => focusItem && void swapExercise(focusItem.lineId, next)}
+          />
+        ) : null}
+
+        {panel === 'leftovers' ? (
+          <FinishLeftoversPanel
+            workoutTitle={title}
+            summary={doneSummary(
+              exercises.length - untouchedExercises(exercises).length,
+              exercises.reduce((total, item) => total + item.sets.filter((set) => set.done).length, 0),
+            )}
+            items={leftoverItems}
+            upcoming={leftovers.upcoming}
+            todayKey={leftovers.todayKey}
+            destination={leftovers.destination}
+            onDestinationChange={(destination) =>
+              setLeftovers((current) => ({ ...current, destination }))
+            }
+            choices={leftovers.choices}
+            onChoose={(lineId, choice) =>
+              setLeftovers((current) => ({
+                ...current,
+                choices: { ...current.choices, [lineId]: choice },
+              }))
+            }
+            finishing={busy}
+            onFinish={() => void finishWithLeftovers()}
+            onKeepGoing={closePanel}
           />
         ) : null}
 

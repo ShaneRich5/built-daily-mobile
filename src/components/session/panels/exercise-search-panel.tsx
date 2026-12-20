@@ -4,12 +4,14 @@ import { FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from 're
 import { ThemedText } from '@/components/themed-text';
 import { ActionRow } from '@/components/ui/action-row';
 import { Button } from '@/components/ui/button';
+import { FavoriteButton } from '@/components/ui/favorite-button';
 import { CheckIcon, PlusIcon, SearchIcon } from '@/components/ui/icons';
 import { Segmented } from '@/components/ui/segmented';
 import { SheetFrame } from '@/components/ui/sheet';
 import { FontFamily, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { type CatalogExercise, metricLabel } from '@/lib/exercise-catalog';
+import { canFavorite, type Favorites } from '@/lib/favorite-exercises';
 import {
   canAddCustomExercise,
   type ExerciseFilter,
@@ -25,12 +27,19 @@ export type ExerciseSearchMode =
   /** Pick several; they are added in the order tapped. `room` is how many more fit. */
   | { kind: 'add'; afterName: string | null; room: number }
   /** Pick one; it replaces `currentName` straight away. */
-  | { kind: 'replace'; currentName: string };
+  | {
+      kind: 'replace';
+      currentName: string;
+      /** Overrides "Change exercise" when the pick is not a swap, e.g. adding an alternate. */
+      heading?: { title: string; subtitle: string };
+    };
 
 type ExerciseSearchPanelProps = {
   mode: ExerciseSearchMode;
   suggested: readonly CatalogExercise[];
   recent: readonly CatalogExercise[];
+  /** Starred exercises; null or missing hides the stars and the Favorites chip. */
+  favorites?: Favorites | null;
   onAdd: (exercises: CatalogExercise[]) => void;
   onReplace: (exercise: CatalogExercise) => void;
 };
@@ -51,6 +60,7 @@ export function ExerciseSearchPanel({
   mode,
   suggested,
   recent,
+  favorites = null,
   onAdd,
   onReplace,
 }: ExerciseSearchPanelProps) {
@@ -65,7 +75,13 @@ export function ExerciseSearchPanel({
   const [picked, setPicked] = useState<CatalogExercise[]>([]);
   const [customMetric, setCustomMetric] = useState<ExerciseMetric>('weight_reps');
 
-  const results = exerciseSearchResults({ query, filter, suggested, recent });
+  const results = exerciseSearchResults({
+    query,
+    filter,
+    suggested,
+    recent,
+    favoriteIds: favorites?.ids,
+  });
   const customName = query.trim();
   const offerCustom = canAddCustomExercise(query);
 
@@ -101,7 +117,7 @@ export function ExerciseSearchPanel({
   };
 
   const subtitle = isReplace
-    ? `Pick a replacement for ${mode.currentName}`
+    ? (mode.heading?.subtitle ?? `Pick a replacement for ${mode.currentName}`)
     : mode.afterName
       ? `Added after ${mode.afterName}, in the order you pick`
       : 'Added in the order you pick';
@@ -110,7 +126,7 @@ export function ExerciseSearchPanel({
     <SheetFrame
       fill
       flush
-      title={isReplace ? 'Change exercise' : 'Add exercises'}
+      title={isReplace ? (mode.heading?.title ?? 'Change exercise') : 'Add exercises'}
       subtitle={subtitle}
       footer={
         isReplace ? undefined : (
@@ -155,7 +171,7 @@ export function ExerciseSearchPanel({
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.filters}>
-          {exerciseFilters(suggested, recent).map((option) => {
+          {exerciseFilters(suggested, recent, favorites !== null).map((option) => {
             const active = option.id === filter;
 
             return (
@@ -180,6 +196,15 @@ export function ExerciseSearchPanel({
         </ScrollView>
       </View>
 
+      {favorites?.error ? (
+        <ThemedText
+          type="caption"
+          accessibilityRole="alert"
+          style={[styles.error, { color: theme.danger }]}>
+          {favorites.error}
+        </ThemedText>
+      ) : null}
+
       <FlatList
         data={results}
         keyExtractor={(exercise) => exercise.id}
@@ -189,7 +214,7 @@ export function ExerciseSearchPanel({
           const index = picked.findIndex((other) => other.id === exercise.id);
           const isPicked = index >= 0;
 
-          return (
+          const row = (
             <ActionRow
               label={exercise.name}
               detail={exerciseMeta(exercise)}
@@ -222,11 +247,38 @@ export function ExerciseSearchPanel({
               }
             />
           );
+
+          if (!favorites) return row;
+          return (
+            <View style={styles.favoriteRow}>
+              <View style={styles.flex}>{row}</View>
+              {canFavorite(exercise) ? (
+                <FavoriteButton
+                  name={exercise.name}
+                  selected={favorites.ids.has(exercise.id)}
+                  onPress={() => favorites.toggle(exercise.id)}
+                />
+              ) : null}
+            </View>
+          );
         }}
         ListEmptyComponent={
-          <ThemedText type="small" themeColor="textSecondary" style={styles.empty}>
-            No matches{customName ? ` for “${customName}”` : ''}.
-          </ThemedText>
+          filter === 'favorites' && !customName ? (
+            <View style={styles.noFavorites}>
+              <ThemedText type="small" themeColor="textSecondary">
+                No favorites yet. Tap the star next to an exercise to keep it here.
+              </ThemedText>
+              <Button
+                label="Browse all exercises"
+                variant="secondary"
+                onPress={() => setFilter('all')}
+              />
+            </View>
+          ) : (
+            <ThemedText type="small" themeColor="textSecondary" style={styles.empty}>
+              No matches{customName ? ` for “${customName}”` : ''}.
+            </ThemedText>
+          )
         }
         ListFooterComponent={
           // undefined, not null: RN 0.88's list types no longer accept null here.
@@ -299,6 +351,22 @@ const styles = StyleSheet.create({
     height: 24,
     justifyContent: 'center',
     width: 24,
+  },
+  flex: {
+    flex: 1,
+  },
+  favoriteRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+  },
+  noFavorites: {
+    gap: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 16,
+  },
+  error: {
+    paddingHorizontal: 16,
+    paddingVertical: 4,
   },
   empty: {
     paddingHorizontal: 10,
