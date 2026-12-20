@@ -261,7 +261,12 @@ export async function joinGroupByCode(user: GroupUser, raw: string): Promise<str
 
   try {
     await runTransaction(db, async (transaction) => {
-      transaction.set(memberRef, fromGroupMember(newMember(user, 'member', now, settings.weeklyGoal)));
+      // firestore.rules only admits a member row carrying an active invite
+      // code for this group (plus the memberCount bump below).
+      transaction.set(memberRef, {
+        ...fromGroupMember(newMember(user, 'member', now, settings.weeklyGoal)),
+        inviteCode: code,
+      });
       // A placeholder name: the rules require one, and the real one is
       // readable only once this lands.
       transaction.set(
