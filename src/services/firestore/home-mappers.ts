@@ -2,7 +2,7 @@ import { findActivityType } from '@/lib/activity-catalog';
 import { dateFromKey } from '@/lib/date-keys';
 import { canonicalExerciseId } from '@/lib/exercise-catalog';
 import { isValidWorkoutTime } from '@/lib/session-edit';
-import { toPlanLines, toDate } from '@/services/firestore/mappers';
+import { toDate, toPlanLine } from '@/services/firestore/mappers';
 import {
   ACTIVITY_LOCATION_LIMIT,
   ACTIVITY_NOTE_LIMIT,
@@ -73,14 +73,28 @@ export function toScheduledWorkout(id: string, raw: DocData): ScheduledWorkout |
   const exerciseIds = [...new Set(stored.map(canonicalExerciseId))];
 
   const status = toStatus(raw.status);
-  const carriedLines = toPlanLines(raw.carriedLines);
+  const ids = exerciseIds.slice(0, MAX_PLANNED_EXERCISES);
+  // Unfinished work rolled over from another workout (web or mobile). Only
+  // lines for exercises this entry lists, read under their kept catalog id.
+  const carriedLines = Array.isArray(raw.carriedLines)
+    ? raw.carriedLines.slice(0, MAX_PLANNED_EXERCISES).flatMap((line: unknown) => {
+        if (!line || typeof line !== 'object') return [];
+        const data = line as DocData;
+        if (typeof data.exerciseId !== 'string') return [];
+        const exerciseId = canonicalExerciseId(data.exerciseId);
+        if (!ids.includes(exerciseId)) return [];
+        if (typeof data.nameSnapshot !== 'string' || !data.nameSnapshot.trim()) return [];
+        return [{ ...toPlanLine(data), exerciseId }];
+      })
+    : [];
 
   return {
     id,
     dateKey: typeof raw.dateKey === 'string' && dateFromKey(raw.dateKey) ? raw.dateKey : null,
     label: raw.label.slice(0, MAX_LABEL_LENGTH),
     planId: raw.planId ? raw.planId : null,
-    exerciseIds: exerciseIds.slice(0, MAX_PLANNED_EXERCISES),
+    exerciseIds: ids,
+    ...(carriedLines.length ? { carriedLines } : {}),
     status,
     // Only a completed entry points at a session; the rules reject it otherwise.
     sessionId:

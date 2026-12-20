@@ -228,6 +228,7 @@ Types: [`lib/planner-types.ts`](../lib/planner-types.ts). Owners may create, upd
 | `dateKey` | `string \| null` | Local calendar `YYYY-MM-DD`; changing it reschedules the entry. `null` = **Unscheduled** (an idea or leftover with no day yet; date-range queries never return it) |
 | `label` | `string` | Non-empty, max 200 |
 | `planId` | `string \| null` | Firestore plan id, starter id (`starter-*`), or null for reminder-only |
+| `carriedLines` | `PlanLine[]` (optional) | Web rollover details for listed exercise IDs. Mobile reads remaining set counts, notes, section and alternates when starting. |
 | `exerciseIds` | `string[]` | For `/workout` `e` param; empty array when note-only (max 40) |
 | `status` | `"planned" \| "completed" \| "skipped"` | Docs written before this field read as `planned` |
 | `sessionId` | `string \| null` | Session that completed the entry; rules only allow non-null when `status` is `completed` |

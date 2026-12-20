@@ -101,25 +101,18 @@ function sessionFromPlanLines(
 }
 
 /**
- * A template with the unfinished work its planned day carries added at the
- * end. Exercises the template already has are not repeated.
- */
-export function withCarriedLines(
-  plan: WorkoutPlan,
-  entry: Pick<ScheduledWorkout, 'carriedLines'>,
-): WorkoutPlan {
-  const has = new Set(plan.lines.map((line) => line.exerciseId));
-  const extra = (entry.carriedLines ?? []).filter((line) => !has.has(line.exerciseId));
-  return extra.length > 0 ? { ...plan, lines: [...plan.lines, ...extra] } : plan;
-}
-
-/**
- * A workout built from a planner entry that has no template of the lifter's own
- * behind it — a starter plan, or one whose template was since deleted. The
- * entry mostly carries only exercise ids, so each is looked up in the catalog
- * and opens with one empty set; an id the catalog does not know is left out,
- * since there is no name to show for it. Unfinished work rolled over from
- * another workout brings its own name, sets left, note, section and alternates.
+ * A workout built from a planner entry, with any unfinished work it carries
+ * (rolled over from another workout, on web or mobile).
+ *
+ * With a template behind it: each carried line replaces one matching template
+ * occurrence, bringing its own sets left, note, section and alternates. Other
+ * template lines keep their defaults, and carried exercises the template
+ * doesn't have follow it. This matches the web's rollover (built-daily#129).
+ *
+ * Without one (a starter plan, or a template since deleted): the entry's
+ * exercise ids in order, a carried line where there is one, otherwise the
+ * catalog's defaults with one empty set. An id the catalog doesn't know is
+ * left out, since there is no name to show for it.
  *
  * `planId` is kept only when it is a real template id. A `starter-*` id names a
  * built-in plan, not a document, and nothing could be looked up by it later.
@@ -128,21 +121,27 @@ export function sessionFromPlanned(
   entry: Pick<ScheduledWorkout, 'label' | 'planId' | 'exerciseIds' | 'carriedLines'>,
   now: Date,
   newLineId: LineIdFactory,
+  plan?: WorkoutPlan,
 ): NewSession {
-  const carried = new Map((entry.carriedLines ?? []).map((line) => [line.exerciseId, line]));
-  const lines = entry.exerciseIds
-    .map((id) => carried.get(id) ?? planLineFromCatalog(id))
-    .filter((line): line is PlanLine => line !== null);
+  const remaining = [...(entry.carriedLines ?? [])];
+  const title = entry.label.trim() || plan?.name.trim() || defaultSessionTitle(now);
 
+  function takeCarried(id: string): PlanLine | undefined {
+    const index = remaining.findIndex((line) => line.exerciseId === id);
+    return index < 0 ? undefined : remaining.splice(index, 1)[0];
+  }
+
+  if (plan) {
+    const lines = plan.lines.map((line) => takeCarried(line.exerciseId) ?? line);
+    return sessionFromPlanLines([...lines, ...remaining], now, newLineId, title, plan.id);
+  }
+
+  const lines = entry.exerciseIds
+    .map((id) => takeCarried(id) ?? planLineFromCatalog(id))
+    .filter((line): line is PlanLine => line !== null);
   const planId = entry.planId && !entry.planId.startsWith('starter-') ? entry.planId : null;
 
-  return sessionFromPlanLines(
-    lines,
-    now,
-    newLineId,
-    entry.label.trim() || defaultSessionTitle(now),
-    planId,
-  );
+  return sessionFromPlanLines(lines, now, newLineId, title, planId);
 }
 
 function planLineFromCatalog(exerciseId: string): PlanLine | null {
