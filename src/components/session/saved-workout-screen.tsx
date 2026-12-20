@@ -4,7 +4,11 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MuscleChart } from '@/components/muscle-chart';
-import { type MenuAction, MenuPanel } from '@/components/session/panels/list-panels';
+import {
+  type MenuAction,
+  MenuPanel,
+  RemoveExercisesPanel,
+} from '@/components/session/panels/list-panels';
 import { SessionActionBar } from '@/components/session/session-action-bar';
 import { ThemedText } from '@/components/themed-text';
 import { Card } from '@/components/ui/card';
@@ -13,6 +17,7 @@ import {
   ArrowLeftIcon,
   CheckIcon,
   ChevronDownIcon,
+  ListXIcon,
   PencilLineIcon,
   PersonStandingIcon,
   PlayIcon,
@@ -27,7 +32,7 @@ import { useSession } from '@/contexts/session';
 import { useTheme } from '@/hooks/use-theme';
 import { useWorkoutHistory } from '@/hooks/use-workout-history';
 import { type PersonalRecord, sessionRecords } from '@/lib/progress-insights';
-import { applyStatusTransition } from '@/lib/session-edit';
+import { applyStatusTransition, removeLines } from '@/lib/session-edit';
 import { sessionDayLabel } from '@/lib/session-format';
 import {
   musclesWorkedLabel,
@@ -35,6 +40,7 @@ import {
   summaryStats,
   timeLabel,
 } from '@/lib/session/session-summary';
+import { removableFromLines } from '@/lib/session/removable-exercises';
 import { confirm } from '@/services/confirm';
 import { deleteSession, updateSession } from '@/services/firestore/workout-repository';
 import { syncGroups } from '@/services/group-sync';
@@ -50,7 +56,9 @@ export function SavedWorkoutScreen({ session }: { session: WorkoutSession }) {
   const { user } = useSession();
   const uid = user?.uid;
 
-  const [menuOpen, setMenuOpen] = useState(false);
+  /** The "More actions" sheet: its menu, or the remove-exercises list opened from it. */
+  const [sheet, setSheet] = useState<'menu' | 'remove' | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [musclesOpen, setMusclesOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,7 +85,7 @@ export function SavedWorkoutScreen({ session }: { session: WorkoutSession }) {
 
   /** Back to logging: the route shows the workout screen once the status flips. */
   const reopen = async () => {
-    setMenuOpen(false);
+    setSheet(null);
     if (!uid) return;
 
     setError(null);
@@ -90,7 +98,7 @@ export function SavedWorkoutScreen({ session }: { session: WorkoutSession }) {
   };
 
   const remove = async () => {
-    setMenuOpen(false);
+    setSheet(null);
     if (!uid) return;
 
     const ok = await confirm({
@@ -111,8 +119,35 @@ export function SavedWorkoutScreen({ session }: { session: WorkoutSession }) {
     }
   };
 
+  /**
+   * A finished workout has no draft, so this saves straight away. The screen
+   * follows the document, so the list updates once the write lands.
+   */
+  const removeExercises = async (lineIds: string[]) => {
+    if (!uid || removing) return;
+
+    setRemoving(true);
+    setError(null);
+    try {
+      await updateSession(uid, session.id, removeLines(session, lineIds));
+      if (user) syncGroups(user);
+      setSheet(null);
+    } catch {
+      setSheet(null);
+      setError('Could not remove those exercises. Check your connection and try again.');
+    } finally {
+      setRemoving(false);
+    }
+  };
+
   const menuActions: MenuAction[] = [
     { label: 'Move back to in progress', icon: PlayIcon, onPress: () => void reopen() },
+    {
+      label: 'Remove exercises',
+      icon: ListXIcon,
+      disabled: session.lines.length === 0,
+      onPress: () => setSheet('remove'),
+    },
     { label: 'Delete workout', icon: Trash2Icon, destructive: true, onPress: () => void remove() },
   ];
 
@@ -219,11 +254,21 @@ export function SavedWorkoutScreen({ session }: { session: WorkoutSession }) {
         primaryIcon={PencilLineIcon}
         primaryVariant="dark"
         onPrimary={() => router.push(`/session/${session.id}/edit`)}
-        onMore={() => setMenuOpen(true)}
+        onMore={() => setSheet('menu')}
       />
 
-      <SheetHost visible={menuOpen} onClose={() => setMenuOpen(false)}>
-        <MenuPanel title="Workout" actions={menuActions} />
+      <SheetHost
+        visible={sheet !== null}
+        onClose={() => !removing && setSheet(null)}
+        size={sheet === 'remove' ? 'tall' : 'content'}>
+        {sheet === 'menu' ? <MenuPanel title="Workout" actions={menuActions} /> : null}
+        {sheet === 'remove' ? (
+          <RemoveExercisesPanel
+            exercises={removableFromLines(session.lines)}
+            busy={removing}
+            onRemove={(lineIds) => void removeExercises(lineIds)}
+          />
+        ) : null}
       </SheetHost>
     </SafeAreaView>
   );

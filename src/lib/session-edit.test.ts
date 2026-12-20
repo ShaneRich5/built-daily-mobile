@@ -3,6 +3,8 @@ import {
   deriveCounters,
   isValidWorkoutDate,
   isValidWorkoutTime,
+  lineIsNotStarted,
+  removeLines,
 } from '@/lib/session-edit';
 import type { SessionLine, SetLog } from '@/types/workout';
 
@@ -114,5 +116,49 @@ describe('isValidWorkoutTime', () => {
     expect(isValidWorkoutTime('24:00')).toBe(false);
     expect(isValidWorkoutTime('12:60')).toBe(false);
     expect(isValidWorkoutTime('6:30')).toBe(false);
+  });
+});
+
+describe('lineIsNotStarted', () => {
+  it('is true for blank sets that were never ticked', () => {
+    expect(lineIsNotStarted(line('a', 'Fly', [{ ...emptySet, done: false }]))).toBe(true);
+    expect(lineIsNotStarted(line('a', 'Fly', []))).toBe(true);
+  });
+
+  it('is false once a set has values or is ticked', () => {
+    expect(lineIsNotStarted(line('a', 'Bench', [{ ...emptySet, weight: 90, reps: 8 }]))).toBe(false);
+    expect(lineIsNotStarted(line('a', 'Plank', [{ ...emptySet, done: true }]))).toBe(false);
+    // Typed in but not ticked still counts as logged.
+    expect(lineIsNotStarted(line('a', 'Row', [{ ...emptySet, reps: 10, done: false }]))).toBe(false);
+  });
+});
+
+describe('removeLines', () => {
+  const session = {
+    lines: [
+      line('a', 'Smith incline', [{ ...emptySet, weight: 110, reps: 6 }, { ...emptySet, weight: 100, reps: 5 }]),
+      line('b', 'Chest fly', [emptySet]),
+      line('c', 'Leg press', [emptySet]),
+      line('d', 'Tricep pushdown', [{ ...emptySet, weight: 70, reps: 8 }]),
+    ],
+    exerciseNotesByLineId: { a: '3 × 8–10', c: 'maybe' },
+  };
+
+  it('drops the lines and their notes, and rewrites the counters', () => {
+    expect(removeLines(session, ['b', 'c'])).toEqual({
+      lines: [session.lines[0], session.lines[3]],
+      exerciseNotesByLineId: { a: '3 × 8–10' },
+      exerciseCount: 2,
+      setCount: 3,
+      previewExerciseNames: ['Smith incline', 'Tricep pushdown'],
+    });
+  });
+
+  it('clears the notes when none are left', () => {
+    expect(removeLines(session, ['a', 'c']).exerciseNotesByLineId).toBeNull();
+  });
+
+  it('ignores ids that are not in the workout', () => {
+    expect(removeLines(session, ['zzz']).lines).toHaveLength(4);
   });
 });

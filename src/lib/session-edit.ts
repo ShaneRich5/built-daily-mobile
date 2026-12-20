@@ -1,3 +1,4 @@
+import { isLoggedSet, isSetDone } from '@/lib/exercise-history';
 import type {
   SessionLine,
   SessionStatus,
@@ -39,6 +40,34 @@ export function deriveCounters(lines: readonly SessionLine[]): SessionCounters {
     exerciseCount: lines.length,
     setCount: lines.reduce((total, line) => total + line.sets.length, 0),
     previewExerciseNames: lines.slice(0, MAX_PREVIEW_NAMES).map((line) => line.nameSnapshot),
+  };
+}
+
+/** Nothing logged on this line: no set ticked off and no values typed in. */
+export function lineIsNotStarted(line: SessionLine): boolean {
+  return !line.sets.some((set) => isSetDone(set) || isLoggedSet(set));
+}
+
+export type LinesPatch = Pick<WorkoutSession, 'lines' | 'exerciseNotesByLineId'> & SessionCounters;
+
+/**
+ * The write that drops several lines from a saved workout at once. Their notes
+ * go with them, and the counters are rewritten so the list screens match.
+ */
+export function removeLines(
+  session: Pick<WorkoutSession, 'lines' | 'exerciseNotesByLineId'>,
+  lineIds: readonly string[],
+): LinesPatch {
+  const removed = new Set(lineIds);
+  const lines = session.lines.filter((line) => !removed.has(line.lineId));
+  const notes = Object.entries(session.exerciseNotesByLineId ?? {}).filter(
+    ([lineId]) => !removed.has(lineId),
+  );
+
+  return {
+    lines,
+    exerciseNotesByLineId: notes.length > 0 ? Object.fromEntries(notes) : null,
+    ...deriveCounters(lines),
   };
 }
 

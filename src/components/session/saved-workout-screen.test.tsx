@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 
 import { SavedWorkoutScreen } from '@/components/session/saved-workout-screen';
 import { useSession } from '@/contexts/session';
-import { bench, dips, line, log, session } from '@/lib/session/session-test-helpers';
+import { bench, dips, fly, line, log, session } from '@/lib/session/session-test-helpers';
 import { confirm } from '@/services/confirm';
 import {
   deleteSession,
@@ -126,6 +126,46 @@ describe('SavedWorkoutScreen', () => {
     await userEvent.press(screen.getByRole('button', { name: 'Delete workout' }));
 
     expect(mockedDelete).not.toHaveBeenCalled();
+  });
+
+  it('removes the exercises that were never started, and saves straight away', async () => {
+    const planned = session(
+      'done',
+      [
+        line(bench, [log({ weight: 135, reps: 8 })]),
+        line(fly, [log({ done: false })]),
+        line(dips, [log({ done: false })]),
+      ],
+      { exerciseNotesByLineId: { 'line-custom-bench': 'Felt easy.', 'line-custom-fly': '3 × 12' } },
+    );
+    await render(<SavedWorkoutScreen session={planned} />);
+
+    await userEvent.press(screen.getByRole('button', { name: 'More actions' }));
+    await userEvent.press(screen.getByRole('button', { name: 'Remove exercises' }));
+    await userEvent.press(screen.getByRole('button', { name: 'Select not started (2)' }));
+    await userEvent.press(screen.getByRole('button', { name: 'Remove 2 exercises' }));
+
+    // Nothing logged on either, so there is nothing to ask about.
+    expect(mockedConfirm).not.toHaveBeenCalled();
+    expect(mockedUpdate).toHaveBeenCalledWith('user-1', 'done', {
+      lines: [planned.lines[0]],
+      exerciseNotesByLineId: { 'line-custom-bench': 'Felt easy.' },
+      exerciseCount: 1,
+      setCount: 1,
+      previewExerciseNames: ['Bench'],
+    });
+  });
+
+  it('says so when removing exercises fails', async () => {
+    mockedUpdate.mockRejectedValue(new Error('offline'));
+    await render(<SavedWorkoutScreen session={pushDay()} />);
+
+    await userEvent.press(screen.getByRole('button', { name: 'More actions' }));
+    await userEvent.press(screen.getByRole('button', { name: 'Remove exercises' }));
+    await userEvent.press(screen.getByRole('button', { name: 'Dips, 1 set' }));
+    await userEvent.press(screen.getByRole('button', { name: 'Remove 1 exercise' }));
+
+    expect(await screen.findByText(/Could not remove those exercises/)).toBeTruthy();
   });
 
   it('says so when reopening fails', async () => {
