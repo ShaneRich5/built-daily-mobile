@@ -17,6 +17,7 @@ import { getDb } from '@/services/firebase';
 import { toActivity, toScheduledWorkout } from '@/services/firestore/home-mappers';
 import { getProgressSettings } from '@/services/firestore/home-repository';
 import { toWorkoutSession } from '@/services/firestore/mappers';
+import { syncPublicProfileNow } from '@/services/firestore/public-profile-repository';
 import { GROUP_LIMITS } from '@/types/group';
 
 /**
@@ -45,7 +46,7 @@ const DEBOUNCE_MS = 1500;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let pending: GroupUser | null = null;
 
-/** Syncs a moment from now, once for a burst of writes. Fire and forget. */
+/** Syncs groups and the public profile a moment from now, once for a burst of writes. Fire and forget. */
 export function syncGroups(user: GroupUser): void {
   pending = user;
   if (timer) clearTimeout(timer);
@@ -53,7 +54,11 @@ export function syncGroups(user: GroupUser): void {
     timer = null;
     const next = pending;
     pending = null;
-    if (next) void syncGroupsNow(next);
+    if (next) {
+      void syncGroupsNow(next);
+      // The public profile shows the same history, so it refreshes on the same writes.
+      void syncPublicProfileNow(next);
+    }
   }, DEBOUNCE_MS);
 }
 

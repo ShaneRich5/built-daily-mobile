@@ -125,3 +125,18 @@ export async function setProfilePublic(user: AuthIdentity & { uid: string }, ena
   );
   await setDoc(doc(db, 'publicProfiles', user.uid), fromPublicProfile(profile));
 }
+
+/**
+ * After a workout or activity changes: if the profile is public, recompute its
+ * numbers from history so the page stays current (the web's
+ * syncPublicProfileConsistency). Never rejects; a private or missing profile
+ * is left alone.
+ */
+export async function syncPublicProfileNow(user: AuthIdentity & { uid: string }): Promise<void> {
+  try {
+    const existing = await getOwnPublicProfile(user.uid);
+    if (existing?.profilePublic) await setProfilePublic(user, true);
+  } catch {
+    // Best-effort.
+  }
+}
