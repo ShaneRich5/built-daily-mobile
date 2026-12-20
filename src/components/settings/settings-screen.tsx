@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CalendarFeedCard } from '@/components/settings/calendar-feed-card';
+import { ConnectClaudeCard } from '@/components/settings/connect-claude-card';
 import { HealthDataCard } from '@/components/settings/health-data-card';
 import { PublicProfileCard } from '@/components/settings/public-profile-card';
 import { ThemedText } from '@/components/themed-text';
@@ -14,17 +15,19 @@ import { MaxContentWidth } from '@/constants/theme';
 import { useSession } from '@/contexts/session';
 import { useCalendarFeed } from '@/hooks/use-calendar-feed';
 import { useHealthSync } from '@/hooks/use-health-sync';
+import { useMcpTokens } from '@/hooks/use-mcp-tokens';
 import { usePublicProfile } from '@/hooks/use-public-profile';
 import { useTheme } from '@/hooks/use-theme';
 import { signOut } from '@/services/auth';
 
-/** Settings: the account, the planner's calendar link, health data and the public profile. */
+/** Settings: the account, the planner's calendar link, health data, the public profile and Claude. */
 export function SettingsScreen() {
   const theme = useTheme();
   const { user } = useSession();
   const calendar = useCalendarFeed();
   const health = useHealthSync();
   const sharing = usePublicProfile();
+  const claude = useMcpTokens();
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -72,6 +75,18 @@ export function SettingsScreen() {
           error={sharing.error}
           shareUrl={sharing.shareUrl}
           onToggle={(next) => void sharing.toggle(next)}
+        />
+
+        <ConnectClaudeCard
+          isLoaded={claude.isLoaded}
+          tokens={claude.tokens}
+          busy={claude.busy}
+          error={claude.error}
+          serverUrl={claude.serverUrl}
+          newToken={claude.newToken}
+          onGenerate={(label) => void claude.generate(label)}
+          onRevoke={(id) => void claude.revoke(id)}
+          onDismissNewToken={claude.dismissNewToken}
         />
 
         <Card radius="xl" style={styles.card}>
