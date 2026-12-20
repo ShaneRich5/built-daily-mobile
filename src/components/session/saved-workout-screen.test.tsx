@@ -1,5 +1,6 @@
 import { render, screen, userEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { Share } from 'react-native';
 
 import { SavedWorkoutScreen } from '@/components/session/saved-workout-screen';
 import { useSession } from '@/contexts/session';
@@ -106,6 +107,20 @@ describe('SavedWorkoutScreen', () => {
       status: 'in_progress',
       endedAt: null,
     });
+  });
+
+  it('shares the workout as journal text', async () => {
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+    const workout = pushDay();
+    await render(<SavedWorkoutScreen session={workout} />);
+
+    await userEvent.press(screen.getByRole('button', { name: 'More actions' }));
+    await userEvent.press(screen.getByRole('button', { name: 'Share as text' }));
+
+    expect(share).toHaveBeenCalledWith(
+      expect.objectContaining({ title: workout.title, message: expect.stringContaining('Exercises') }),
+    );
+    share.mockRestore();
   });
 
   it('deletes the workout after asking, and goes home', async () => {
