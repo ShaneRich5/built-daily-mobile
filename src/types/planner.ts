@@ -1,7 +1,7 @@
-import type { PlanLine } from '@/types/workout';
-
 // Mirrors the web app's `lib/planner-types.ts`. docs/DATA_MODEL.md is the
 // contract between the two clients — change it there first.
+
+import type { PlanLine } from '@/types/workout';
 
 /** Lifecycle of a planned day. Documents written before this field read as `planned`. */
 export type ScheduledWorkoutStatus = 'planned' | 'completed' | 'skipped';
@@ -20,7 +20,6 @@ export type ScheduledWorkout = {
   planId: string | null;
   /** The exercises to start with; empty for a plain reminder. */
   exerciseIds: string[];
-  carriedLines?: PlanLine[];
   status: ScheduledWorkoutStatus;
   /** The session that completed this entry; only ever set when `status` is `completed`. */
   sessionId: string | null;
@@ -28,6 +27,11 @@ export type ScheduledWorkout = {
   /** Set when the entry came from saying "I'm in" to a group's plan together. */
   sharedPlanId: string | null;
   groupId: string | null;
+  /**
+   * Unfinished work rolled over from a workout: sets left, note, section and
+   * alternates, for exercises also in `exerciseIds`. Absent on ordinary entries.
+   */
+  carriedLines?: PlanLine[];
 };
 
 /** An entry that has a day — what a date-range query returns. */

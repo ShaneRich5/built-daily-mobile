@@ -1,5 +1,6 @@
 import { findActivityType } from '@/lib/activity-catalog';
 import { dateFromKey } from '@/lib/date-keys';
+import { canonicalExerciseId } from '@/lib/exercise-catalog';
 import { isValidWorkoutTime } from '@/lib/session-edit';
 import { toDate, toPlanLine } from '@/services/firestore/mappers';
 import {
@@ -66,18 +67,24 @@ export function toScheduledWorkout(id: string, raw: DocData): ScheduledWorkout |
   if (raw.planId != null && typeof raw.planId !== 'string') return null;
   if (!Array.isArray(raw.exerciseIds)) return null;
 
-  const exerciseIds = raw.exerciseIds.filter((x): x is string => typeof x === 'string');
-  if (exerciseIds.length !== raw.exerciseIds.length) return null;
+  const stored = raw.exerciseIds.filter((x): x is string => typeof x === 'string');
+  if (stored.length !== raw.exerciseIds.length) return null;
+  // Merged catalog ids read as the kept one, once.
+  const exerciseIds = [...new Set(stored.map(canonicalExerciseId))];
 
   const status = toStatus(raw.status);
   const ids = exerciseIds.slice(0, MAX_PLANNED_EXERCISES);
+  // Unfinished work rolled over from another workout (web or mobile). Only
+  // lines for exercises this entry lists, read under their kept catalog id.
   const carriedLines = Array.isArray(raw.carriedLines)
     ? raw.carriedLines.slice(0, MAX_PLANNED_EXERCISES).flatMap((line: unknown) => {
         if (!line || typeof line !== 'object') return [];
         const data = line as DocData;
-        if (typeof data.exerciseId !== 'string' || !ids.includes(data.exerciseId)) return [];
+        if (typeof data.exerciseId !== 'string') return [];
+        const exerciseId = canonicalExerciseId(data.exerciseId);
+        if (!ids.includes(exerciseId)) return [];
         if (typeof data.nameSnapshot !== 'string' || !data.nameSnapshot.trim()) return [];
-        return [toPlanLine(data)];
+        return [{ ...toPlanLine(data), exerciseId }];
       })
     : [];
 
@@ -97,6 +104,7 @@ export function toScheduledWorkout(id: string, raw: DocData): ScheduledWorkout |
     createdAt: toDate(raw.createdAt) ?? new Date(0),
     sharedPlanId: optionalId(raw.sharedPlanId),
     groupId: optionalId(raw.groupId),
+    ...(carriedLines.length > 0 ? { carriedLines } : {}),
   };
 }
 

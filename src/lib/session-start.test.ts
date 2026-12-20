@@ -320,3 +320,48 @@ describe('web rollover entries', () => {
     expect(sessionFromPlanned(entry, NOW, idFactory()).lines[0].sets).toHaveLength(1);
   });
 });
+
+describe('unfinished work carried to a planned day', () => {
+  const carried = {
+    lineId: 'old',
+    exerciseId: 'custom-fly',
+    nameSnapshot: 'My fly',
+    metric: 'weight_reps' as const,
+    targetSets: 2,
+    notes: 'Slow',
+    section: 'maybe' as const,
+  };
+
+  it('opens with the sets left, the note and the section, custom moves included', () => {
+    const session = sessionFromPlanned(
+      { label: 'Leftovers', planId: null, exerciseIds: ['squat', 'custom-fly'], carriedLines: [carried] },
+      NOW,
+      idFactory(),
+    );
+
+    expect(session.lines).toHaveLength(2);
+    expect(session.lines[1]).toMatchObject({ nameSnapshot: 'My fly', section: 'maybe' });
+    expect(session.lines[1].sets).toHaveLength(2);
+    expect(session.exerciseNotesByLineId).toEqual({ [session.lines[1].lineId]: 'Slow' });
+  });
+
+  it('joins the template’s exercises without repeating one', () => {
+    const template = {
+      id: 'p',
+      name: 'Push',
+      source: 'custom' as const,
+      createdAt: NOW,
+      updatedAt: NOW,
+      lines: [{ ...carried, exerciseId: 'bench' }],
+    };
+    const entry = { label: '', planId: 'p', exerciseIds: ['bench', 'custom-fly'] };
+
+    expect(
+      sessionFromPlanned({ ...entry, carriedLines: [carried] }, NOW, idFactory(), template).lines,
+    ).toHaveLength(2);
+    expect(
+      sessionFromPlanned({ ...entry, carriedLines: template.lines }, NOW, idFactory(), template).lines,
+    ).toHaveLength(1);
+    expect(sessionFromPlanned(entry, NOW, idFactory(), template).title).toBe('Push');
+  });
+});
