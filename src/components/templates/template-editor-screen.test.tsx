@@ -17,6 +17,7 @@ jest.mock('@/contexts/session');
 jest.mock('@/services/confirm');
 jest.mock('@/services/firestore/workout-repository');
 jest.mock('@/services/firestore/planner-repository');
+jest.mock('@/services/firestore/favorites-repository');
 jest.mock('@/services/ids', () => {
   let n = 0;
   return { newLineId: () => `new-line-${++n}`, newCustomExerciseId: () => 'custom-new' };

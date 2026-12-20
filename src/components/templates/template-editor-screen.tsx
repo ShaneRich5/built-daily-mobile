@@ -22,6 +22,7 @@ import { SectionLabel } from '@/components/ui/section-label';
 import { SheetHost } from '@/components/ui/sheet';
 import { FontFamily, MaxContentWidth, Radius } from '@/constants/theme';
 import { useSession } from '@/contexts/session';
+import { useFavorites } from '@/hooks/use-favorites';
 import { usePlans } from '@/hooks/use-plans';
 import { useStartWorkout } from '@/hooks/use-start-workout';
 import { useTheme } from '@/hooks/use-theme';
@@ -98,6 +99,7 @@ function TemplateEditor({ initial }: { initial: WorkoutPlan | null }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { user } = useSession();
+  const favorites = useFavorites();
   const uid = user?.uid;
   const { sessions } = useWorkoutHistory();
   const { start, isStarting } = useStartWorkout();
@@ -413,6 +415,7 @@ function TemplateEditor({ initial }: { initial: WorkoutPlan | null }) {
             }}
             suggested={suggestedForSearch(sessions, current)}
             recent={recentExercises(sessions)}
+            favorites={favorites}
             onAdd={(picked) => {
               const section = panel === 'addMaybe' ? 'maybe' : 'plan';
               setLines((all) =>
@@ -437,6 +440,7 @@ function TemplateEditor({ initial }: { initial: WorkoutPlan | null }) {
             }}
             suggested={suggestedForSearch(sessions, current)}
             recent={recentExercises(sessions)}
+            favorites={favorites}
             onAdd={() => setPanel(null)}
             onReplace={(exercise) => {
               updateLine(alternateFor.lineId, (line) => addAlternate(line, exercise));

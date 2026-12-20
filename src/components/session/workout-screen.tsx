@@ -36,6 +36,7 @@ import { SectionLabel } from '@/components/ui/section-label';
 import { SheetHost, type SheetSize } from '@/components/ui/sheet';
 import { MaxContentWidth } from '@/constants/theme';
 import { useSession } from '@/contexts/session';
+import { useFavorites } from '@/hooks/use-favorites';
 import { useLiveWorkout } from '@/hooks/use-live-workout';
 import { useTheme } from '@/hooks/use-theme';
 import { useWorkoutHistory } from '@/hooks/use-workout-history';
@@ -117,6 +118,7 @@ export function WorkoutScreen({ session, mode }: WorkoutScreenProps) {
   const workout = useLiveWorkout(session, { autosave: isLive });
   const { state, dispatch } = workout;
   const { sessions: pastSessions, isLoading: historyLoading } = useWorkoutHistory(session.id);
+  const favorites = useFavorites();
 
   const [panel, setPanel] = useState<Panel>(null);
   /** The exercise the details / move / swap sheet is about. */
@@ -551,6 +553,7 @@ export function WorkoutScreen({ session, mode }: WorkoutScreenProps) {
             }
             suggested={suggestedForSearch(pastSessions, current)}
             recent={recentExercises(pastSessions)}
+            favorites={favorites}
             onAdd={(picked) => addExercises(picked, panel === 'addMaybe' ? 'maybe' : 'plan')}
             onReplace={(next) => focusItem && void swapExercise(focusItem.lineId, next)}
           />
