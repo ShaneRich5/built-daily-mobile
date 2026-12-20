@@ -102,7 +102,7 @@ are generated (Continuous Native Generation) and are not committed.
 | `android.permission.health.READ_STEPS` | `android.permissions` | The only Health Connect permission requested. |
 | `expo-build-properties` → `android.minSdkVersion: 26` | `plugins` | Health Connect needs API 26. SDK 58's default is 24. |
 | `expo-secure-store` (`faceIDPermission: false`) | `plugins` | Stores the ingest token. No biometrics are used, so no Face ID string. |
-| `ios.bundleIdentifier`, `android.package` | `ios`, `android` | `com.shanerich5.builtdaily`. **Confirm before the first store build**; they can't be changed after an app is published. |
+| `ios.bundleIdentifier`, `android.package` | `ios`, `android` | `com.devcorestudios.builtdaily` (the DevCore Studios convention: `com.devcorestudios.<projectname>`). They can't be changed after an app is published. |
 
 ## Make a development build
 
