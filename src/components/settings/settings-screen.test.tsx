@@ -1,10 +1,15 @@
-import { render, screen, userEvent } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import * as Linking from 'expo-linking';
 
 import { SettingsScreen } from '@/components/settings/settings-screen';
 import { useSession } from '@/contexts/session';
 import { createCalendarFeedUrl, getCalendarFeedUrl } from '@/services/calendar-feed';
 import { confirm } from '@/services/confirm';
+import {
+  getOwnPublicProfile,
+  setProfilePublic,
+} from '@/services/firestore/public-profile-repository';
+import { createMcpToken, listMcpTokens, revokeMcpToken } from '@/services/mcp-tokens';
 import {
   connectHealth,
   disconnectHealth,
@@ -19,6 +24,13 @@ jest.mock('@/services/auth');
 jest.mock('@/services/confirm');
 jest.mock('@/services/calendar-feed');
 jest.mock('@/services/health/health-sync');
+jest.mock('@/services/firestore/public-profile-repository');
+jest.mock('@/services/mcp-tokens', () => ({
+  MCP_SERVER_URL: 'https://builtdaily.devcorestudios.com/api/mcp',
+  listMcpTokens: jest.fn(),
+  createMcpToken: jest.fn(),
+  revokeMcpToken: jest.fn(),
+}));
 jest.mock('expo-linking', () => ({ openURL: jest.fn(() => Promise.resolve(true)) }));
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) },
@@ -58,6 +70,11 @@ beforeEach(() => {
     isLoading: false,
   });
   jest.mocked(confirm).mockResolvedValue(true);
+  jest.mocked(getOwnPublicProfile).mockResolvedValue(null);
+  jest.mocked(setProfilePublic).mockResolvedValue();
+  jest.mocked(listMcpTokens).mockResolvedValue([]);
+  jest.mocked(createMcpToken).mockResolvedValue('bd_mcp_secret');
+  jest.mocked(revokeMcpToken).mockResolvedValue();
   jest.mocked(getCalendarFeedUrl).mockResolvedValue(null);
   jest.mocked(getHealthProvider).mockReturnValue(appleHealth);
   jest.mocked(getHealthStatus).mockResolvedValue(notConnected);
@@ -210,5 +227,81 @@ describe('Settings › Health data', () => {
     expect(
       await screen.findByText('Couldn’t sync your steps. Check your connection and try again.'),
     ).toBeTruthy();
+  });
+});
+
+describe('public profile', () => {
+  const LINK = 'https://builtdaily.devcorestudios.com/u/user-1';
+
+  it('starts off, and turning it on shows the link to share', async () => {
+    const user = userEvent.setup();
+    await render(<SettingsScreen />);
+
+    const toggle = await screen.findByLabelText('Public profile');
+    expect(toggle.props.value).toBe(false);
+    expect(screen.queryByText(LINK)).toBeNull();
+
+    await act(async () => {
+      fireEvent(toggle, 'valueChange', true);
+    });
+
+    expect(setProfilePublic).toHaveBeenCalledWith(expect.objectContaining({ uid: 'user-1' }), true);
+    expect(await screen.findByText(LINK)).toBeOnTheScreen();
+    await user.press(screen.getByText('View as others see it'));
+    expect(Linking.openURL).toHaveBeenCalledWith(LINK);
+  });
+
+  it('shows the saved setting and switches back when a save fails', async () => {
+    jest.mocked(getOwnPublicProfile).mockResolvedValue({
+      displayName: 'Sam',
+      profilePublic: true,
+      currentStreak: 2,
+      workoutsThisWeek: 3,
+      lastWorkoutDateKey: '2026-12-19',
+      activityByDay: {},
+      updatedAt: new Date(),
+    });
+    jest.mocked(setProfilePublic).mockRejectedValue(new Error('offline'));
+    await render(<SettingsScreen />);
+
+    expect(await screen.findByText(LINK)).toBeOnTheScreen();
+    await act(async () => {
+      fireEvent(screen.getByLabelText('Public profile'), 'valueChange', false);
+    });
+
+    expect(await screen.findByText('Couldn’t update profile visibility. Try again.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Public profile').props.value).toBe(true);
+  });
+});
+
+describe('connect to Claude', () => {
+  const token = { id: 'hash-1', label: 'Claude on my phone', createdAt: '2026-12-01T10:00:00.000Z', lastUsedAt: null };
+
+  it('generates a token, shows it once, and lists it', async () => {
+    jest.mocked(listMcpTokens).mockResolvedValueOnce([]).mockResolvedValueOnce([token]);
+    const user = userEvent.setup();
+    await render(<SettingsScreen />);
+
+    await user.type(await screen.findByLabelText('Token name'), 'Claude on my phone');
+    await user.press(screen.getByText('Generate token'));
+
+    expect(createMcpToken).toHaveBeenCalledWith('Claude on my phone');
+    expect(await screen.findByText('bd_mcp_secret')).toBeOnTheScreen();
+    expect(screen.getByText('Created Dec 1, 2026 · Never used')).toBeOnTheScreen();
+
+    await user.press(screen.getByText('I’ve copied it'));
+    expect(screen.queryByText('bd_mcp_secret')).toBeNull();
+  });
+
+  it('revokes a token after asking', async () => {
+    jest.mocked(listMcpTokens).mockResolvedValue([token]);
+    const user = userEvent.setup();
+    await render(<SettingsScreen />);
+
+    await user.press(await screen.findByLabelText('Revoke Claude on my phone'));
+
+    expect(confirm).toHaveBeenCalled();
+    expect(revokeMcpToken).toHaveBeenCalledWith('hash-1');
+    expect(screen.queryByText('Claude on my phone')).toBeNull();
   });
 });
