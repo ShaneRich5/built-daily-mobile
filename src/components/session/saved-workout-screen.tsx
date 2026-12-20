@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MuscleChart } from '@/components/muscle-chart';
@@ -21,6 +21,7 @@ import {
   PencilLineIcon,
   PersonStandingIcon,
   PlayIcon,
+  ShareIcon,
   Trash2Icon,
 } from '@/components/ui/icons';
 import { Pill } from '@/components/ui/pill';
@@ -41,6 +42,7 @@ import {
   timeLabel,
 } from '@/lib/session/session-summary';
 import { removableFromLines } from '@/lib/session/removable-exercises';
+import { formatWorkoutJournalEntry } from '@/lib/workout-journal';
 import { confirm } from '@/services/confirm';
 import { deleteSession, updateSession } from '@/services/firestore/workout-repository';
 import { syncGroups } from '@/services/group-sync';
@@ -140,7 +142,19 @@ export function SavedWorkoutScreen({ session }: { session: WorkoutSession }) {
     }
   };
 
+  /** The workout as plain text for a journal app, as the web's "Copy for journal". */
+  const shareAsText = async () => {
+    setSheet(null);
+    setError(null);
+    try {
+      await Share.share({ message: formatWorkoutJournalEntry(session), title: session.title });
+    } catch {
+      setError('Could not open sharing. Try again.');
+    }
+  };
+
   const menuActions: MenuAction[] = [
+    { label: 'Share as text', icon: ShareIcon, onPress: () => void shareAsText() },
     { label: 'Move back to in progress', icon: PlayIcon, onPress: () => void reopen() },
     {
       label: 'Remove exercises',
