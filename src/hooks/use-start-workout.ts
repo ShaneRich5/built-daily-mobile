@@ -7,6 +7,7 @@ import {
   type NewSession,
   sessionFromPlan,
   sessionFromPlanned,
+  withCarriedLines,
 } from '@/lib/session-start';
 import { createSession } from '@/services/firestore/workout-repository';
 import { newLineId } from '@/services/ids';
@@ -96,7 +97,10 @@ export function useStartWorkout(): State {
       begin(
         (now) =>
           plan
-            ? { ...sessionFromPlan(plan, now, newLineId), title: entry.label.trim() || plan.name }
+            ? {
+                ...sessionFromPlan(withCarriedLines(plan, entry), now, newLineId),
+                title: entry.label.trim() || plan.name,
+              }
             : sessionFromPlanned(entry, now, newLineId),
         plan?.id ?? null,
       ),

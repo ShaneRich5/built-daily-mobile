@@ -1,77 +1,113 @@
 import {
   buildLeftoverPlan,
+  defaultDestination,
   defaultLeftoverChoice,
   defaultLeftoverChoices,
+  destinationLabel,
   doneSummary,
-  leftoverHelpText,
-  mergeExerciseIds,
+  leftoverExercises,
+  leftoverMeta,
+  mergeCarriedLines,
+  type PlannedDay,
+  setsLeft,
   untouchedExercises,
 } from '@/lib/session/leftovers';
 import { bench, dips, doneRow, fly, item, plank, row } from '@/lib/session/session-test-helpers';
+import { fromPlanLine } from '@/services/firestore/planner-mappers';
+import { toPlanLines } from '@/services/firestore/mappers';
 
-const next = { entryId: 'e1', label: 'Push day', dateKey: '2026-11-16' };
+const day: PlannedDay = {
+  entryId: 'e1',
+  label: 'Push day',
+  dateKey: '2026-11-16',
+  planId: 'push',
+  exerciseIds: ['custom-bench'],
+};
+const planned = { kind: 'planned', day } as const;
+const tomorrow = { kind: 'day', dateKey: '2026-11-11' } as const;
+const workout = { title: 'Push day', startedAt: new Date(2026, 10, 10) };
 
-describe('untouchedExercises', () => {
-  it('lists plan and maybe exercises with nothing logged, in order', () => {
-    const done = item(bench, { sets: [doneRow()] });
-    const started = item(fly, { sets: [row({ weight: '20' })] });
+describe('what is left', () => {
+  it('counts whole exercises and the last sets of partial ones', () => {
+    expect(setsLeft(item(bench, { sets: [row(), row()] }))).toBe(2);
+    expect(setsLeft(item(bench, { sets: [doneRow(), row()] }))).toBe(1);
+    expect(setsLeft(item(bench, { sets: [doneRow(), row({ weight: '135' })] }))).toBe(1);
+    expect(setsLeft(item(bench, { sets: [doneRow()] }))).toBe(0);
+  });
+
+  it('treats numbers with no set ticked as logged', () => {
+    const typed = item(fly, { sets: [row({ weight: '20' })] });
+    expect(setsLeft(typed)).toBe(0);
+    expect(leftoverExercises([typed, item(bench, { sets: [doneRow()] })])).toEqual([]);
+  });
+
+  it('keeps untouched exercises apart, for the summary', () => {
+    const partial = item(bench, { sets: [doneRow(), row()] });
     const untouched = item(dips);
-    const maybe = item(plank, { section: 'maybe' });
-    expect(untouchedExercises([done, started, untouched, maybe])).toEqual([untouched, maybe]);
+    expect(untouchedExercises([partial, untouched])).toEqual([untouched]);
+    expect(leftoverExercises([partial, untouched])).toEqual([partial, untouched]);
   });
 });
 
-describe('defaultLeftoverChoice', () => {
+describe('defaults', () => {
   it('drops maybes, and carries plan exercises to next time when there is one', () => {
     expect(defaultLeftoverChoice(item(plank, { section: 'maybe' }), true)).toBe('drop');
     expect(defaultLeftoverChoice(item(dips), true)).toBe('next');
-    expect(defaultLeftoverChoice(item(dips), false)).toBe('later');
     expect(defaultLeftoverChoices([item(dips)], false)).toEqual({ 'line-custom-dips': 'later' });
+  });
+
+  it('points at the template’s next day, else tomorrow', () => {
+    expect(defaultDestination([day], 'push', '2026-11-10')).toEqual(planned);
+    expect(defaultDestination([day], null, '2026-11-10')).toEqual(tomorrow);
   });
 });
 
 describe('buildLeftoverPlan', () => {
-  const items = [item(dips), item(fly), item(plank, { section: 'maybe' })];
-  const choices = {
-    'line-custom-dips': 'next',
-    'line-custom-fly': 'later',
-    'line-custom-plank': 'drop',
-  } as const;
+  it('copies only the sets left, with note, section and alternates', () => {
+    const plan = buildLeftoverPlan(
+      [
+        item(fly, { sets: [doneRow(), row(), row()], note: 'Slow', alternates: [dips] }),
+        item(plank, { section: 'maybe' }),
+        item(bench),
+      ],
+      { 'line-custom-fly': 'next', 'line-custom-plank': 'later', 'line-custom-bench': 'next' },
+      planned,
+      workout,
+    );
 
-  it('sorts exercises into next time and an Unscheduled entry', () => {
-    expect(buildLeftoverPlan(items, choices, next, 'Push day')).toEqual({
-      next,
-      nextIds: ['custom-dips'],
-      laterIds: ['custom-fly'],
-      laterLabel: 'Leftovers from Push day',
-    });
-  });
-
-  it('sends nothing to next time when there is no next day', () => {
-    expect(buildLeftoverPlan(items, choices, null, 'Push day').nextIds).toEqual([]);
+    // Bench is already in the planned day, so it is not added again.
+    expect(plan.nextLines).toEqual([
+      expect.objectContaining({
+        exerciseId: 'custom-fly',
+        targetSets: 2,
+        notes: 'Slow',
+        alternates: [expect.objectContaining({ exerciseId: 'custom-dips' })],
+      }),
+    ]);
+    expect(plan.laterLines).toEqual([expect.objectContaining({ section: 'maybe' })]);
+    expect(plan.label).toBe('Leftovers from Push day');
+    // What is stored reads back the same.
+    expect(toPlanLines(plan.nextLines.map(fromPlanLine))).toEqual(plan.nextLines);
   });
 });
 
-describe('copy and merging', () => {
-  it('names where each option sends things', () => {
-    expect(leftoverHelpText(next)).toBe(
-      'Next time adds it to Push day on Mon, Nov 16. Later puts it in Unscheduled. Maybes default to Drop, and dropping is never counted as missed.',
-    );
-    expect(leftoverHelpText(null)).toMatch(/^Later puts it/);
-  });
+describe('mergeCarriedLines', () => {
+  it('adds to the end once, however often it runs', () => {
+    const { nextLines } = buildLeftoverPlan([item(fly)], { 'line-custom-fly': 'next' }, planned, workout);
+    const first = mergeCarriedLines(day, nextLines);
 
-  it('summarises what was done', () => {
+    expect(first?.exerciseIds).toEqual(['custom-bench', 'custom-fly']);
+    expect(first && mergeCarriedLines(first, nextLines)).toBeNull();
+  });
+});
+
+describe('copy', () => {
+  it('names the day and what is left', () => {
+    expect(destinationLabel(planned)).toBe('Mon, Nov 16 · Push day');
+    expect(destinationLabel(tomorrow)).toBe('Wed, Nov 11 · New workout');
+    expect(leftoverMeta(item(bench), 'next', planned)).toBe('1 set left · already in Push day');
+    expect(leftoverMeta(item(bench), 'later', planned)).toBe('1 set left');
     expect(doneSummary(1, 1)).toBe('1 exercise · 1 set');
     expect(doneSummary(3, 11)).toBe('3 exercises · 11 sets');
-  });
-
-  it('adds new exercise ids once, up to 40', () => {
-    expect(mergeExerciseIds(['a', 'b'], ['b', 'c'])).toEqual(['a', 'b', 'c']);
-    expect(
-      mergeExerciseIds(
-        Array.from({ length: 39 }, (_, i) => `x${i}`),
-        ['y', 'z'],
-      ),
-    ).toHaveLength(40);
   });
 });

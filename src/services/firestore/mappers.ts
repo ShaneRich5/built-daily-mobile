@@ -141,6 +141,16 @@ function toPlanLine(raw: DocData): PlanLine {
   };
 }
 
+/** A stored list of plan lines, without any that name no exercise. */
+export function toPlanLines(value: unknown): PlanLine[] {
+  if (!Array.isArray(value)) return [];
+
+  return value
+    .filter((raw): raw is DocData => typeof raw === 'object' && raw !== null)
+    .map(toPlanLine)
+    .filter((line) => line.lineId && line.exerciseId && line.nameSnapshot);
+}
+
 const REST_SECONDS: PlanRestPreferences['defaultRestSec'][] = [30, 60, 90, 120];
 
 function toRestPreferences(value: unknown): PlanRestPreferences | null {
