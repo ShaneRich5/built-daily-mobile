@@ -70,11 +70,15 @@
       "reactCompiler": true
     },
     "extra": {
-      "router": {},
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
       "eas": {
-        "projectId": "6d40a207-3655-4cf3-9010-9b2829eb0e48"
+        "projectId": "fc3dd95b-e6ee-40f3-8481-72fb94ca6edf"
       }
     },
-    "owner": "srich5"
+    "owner": "devcore-studios"
   }
 }
