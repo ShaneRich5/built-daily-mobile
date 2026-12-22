@@ -381,6 +381,21 @@ describe('buildHomeConsistency', () => {
     expect(thisWeek.days).toEqual(['rest', 'workout', 'activity', 'today', 'planned', 'ahead', 'ahead']);
   });
 
+  it('keeps active, missed and planned days separate from completed workouts', () => {
+    const result = buildHomeConsistency(
+      TODAY,
+      [workout('open', TODAY, { status: 'in_progress' })],
+      [],
+      [entry('missed', '2026-11-10'), entry('upcoming', '2026-11-12')],
+      3,
+      1,
+    );
+    expect(result.weeks[0].days).toEqual(['rest', 'rest', 'missed', 'in_progress', 'planned', 'ahead', 'ahead']);
+    expect(result.weeks[0].goal).toBe('open');
+    expect(result.streak).toBe(0);
+    expect(result.calendarItems?.[TODAY]?.[0]).toMatchObject({ id: 'open', status: 'in_progress' });
+  });
+
   it('marks finished weeks hit or missed, and this week open until it is hit', () => {
     expect(previous.goal).toBe('hit');
     expect(thisWeek.goal).toBe('open');

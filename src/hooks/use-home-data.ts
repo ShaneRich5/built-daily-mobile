@@ -30,8 +30,8 @@ import type { WorkoutPlan, WorkoutSession } from '@/types/workout';
 
 /** How far ahead Home looks for the next planned workout. */
 const PLAN_LOOKAHEAD_DAYS = 14;
-/** How far back it looks for a planned workout that slid past. */
-const MISSED_LOOKBACK_DAYS = 7;
+/** Enough scheduled history for the 16-week personal heatmap. */
+const PLAN_HISTORY_DAYS = 16 * 7;
 /** Enough activities to fill the 16-week chart for someone who walks most days. */
 const ACTIVITY_HISTORY_DOCS = 120;
 
@@ -101,7 +101,7 @@ export function useHomeData() {
       // From before this week's Sunday, so last week's misses can still be caught up.
       subscribeToScheduledWorkouts(
         uid,
-        addDays(todayKey, -MISSED_LOOKBACK_DAYS),
+        addDays(todayKey, -PLAN_HISTORY_DAYS),
         addDays(todayKey, PLAN_LOOKAHEAD_DAYS),
         { onData: (entries) => patch({ entries }), onError: quiet },
       ),

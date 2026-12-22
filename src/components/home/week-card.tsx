@@ -9,6 +9,7 @@ import { FontFamily, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { shortDayLabel } from '@/lib/date-keys';
 import {
+  type CalendarWorkoutItem,
   type HomeChartDay,
   type HomeChartWeek,
   type HomeConsistency,
@@ -29,6 +30,7 @@ type WeekCardProps = {
   onOpenWorkout: (sessionId: string) => void;
   /** A logged activity was tapped there. Without it, activities are listed but not tappable. */
   onOpenActivity?: (activityId: string) => void;
+  onOpenPlanner?: () => void;
 };
 
 /** This week's goal and streak, the Sunday–Saturday days, and the last 16 weeks. */
@@ -40,15 +42,17 @@ export function WeekCard({
   onStartPlanned,
   onOpenWorkout,
   onOpenActivity,
+  onOpenPlanner,
 }: WeekCardProps) {
   return (
     <Card style={styles.card}>
       <WeekGoal todayKey={todayKey} goal={goal} streak={consistency.streak} />
-      <WeekDays days={days} onStartPlanned={onStartPlanned} />
+      <WeekDays days={days} onStartPlanned={onStartPlanned} onOpenWorkout={onOpenWorkout} onOpenPlanner={onOpenPlanner} />
       <ConsistencyChart
         consistency={consistency}
         onOpenWorkout={onOpenWorkout}
         onOpenActivity={onOpenActivity}
+        onOpenPlanner={onOpenPlanner}
       />
     </Card>
   );
@@ -108,9 +112,13 @@ export function WeekGoal({
 export function WeekDays({
   days,
   onStartPlanned,
+  onOpenWorkout,
+  onOpenPlanner,
 }: {
   days: readonly HomeWeekDay[];
   onStartPlanned: (day: HomeWeekDay) => void;
+  onOpenWorkout?: (id: string) => void;
+  onOpenPlanner?: () => void;
 }) {
   const theme = useTheme();
 
@@ -121,7 +129,11 @@ export function WeekDays({
       case 'activity':
         return { fill: theme.activitySubtle, text: theme.activityText, border: undefined };
       case 'planned':
-        return { fill: theme.surface, text: theme.tintText, border: { color: theme.tint, width: 1.5 } };
+        return { fill: theme.planned, text: '#18181b', border: undefined };
+      case 'in_progress':
+        return { fill: theme.planned, text: '#18181b', border: { color: '#9a3412', width: 2 } };
+      case 'missed':
+        return { fill: theme.missedSubtle, text: theme.missedText, border: { color: theme.missed, width: 2 } };
       case 'empty':
         if (day.isToday) {
           return { fill: theme.surface, text: theme.text, border: { color: theme.text, width: 1.5 } };
@@ -154,14 +166,14 @@ export function WeekDays({
           </>
         );
 
-        // Only a planned day goes anywhere; the rest are a picture of the week.
-        return day.planned ? (
+        const action = day.activeSessionId && onOpenWorkout ? () => onOpenWorkout(day.activeSessionId!) : day.planned ? () => onStartPlanned(day) : day.state === 'missed' ? onOpenPlanner : undefined;
+        return action ? (
           <Pressable
             key={day.dateKey}
             accessibilityRole="button"
             accessibilityLabel={day.label}
-            accessibilityHint="Starts this workout"
-            onPress={() => onStartPlanned(day)}
+            accessibilityHint={day.state === 'in_progress' ? 'Resumes this workout' : day.state === 'missed' ? 'Opens planner' : 'Starts this workout'}
+            onPress={action}
             style={({ pressed }) => [styles.day, pressed && styles.pressed]}>
             {content}
           </Pressable>
@@ -177,7 +189,7 @@ export function WeekDays({
 
 /** Past days and today can be opened; days ahead have nothing to show yet. */
 function isTappable(day: HomeChartDay): boolean {
-  return day === 'workout' || day === 'activity' || day === 'rest' || day === 'today';
+  return day !== 'ahead';
 }
 
 /** The last 16 weeks, one square per day. Tap a past day to see what was logged. */
@@ -185,13 +197,15 @@ export function ConsistencyChart({
   consistency,
   onOpenWorkout,
   onOpenActivity,
+  onOpenPlanner,
 }: {
   consistency: HomeConsistency;
   onOpenWorkout: (sessionId: string) => void;
   onOpenActivity?: (activityId: string) => void;
+  onOpenPlanner?: () => void;
 }) {
   const theme = useTheme();
-  const { weeks, longest, label, dayItems } = consistency;
+  const { weeks, longest, label, dayItems, calendarItems = {} } = consistency;
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   const cell = (day: HomeChartDay) => {
@@ -205,7 +219,11 @@ export function ConsistencyChart({
       case 'today':
         return { backgroundColor: theme.surface, borderColor: theme.text, borderWidth: 1.5 };
       case 'planned':
-        return { backgroundColor: theme.surface, borderColor: theme.tint, borderWidth: 1.5 };
+        return { backgroundColor: theme.planned };
+      case 'in_progress':
+        return { backgroundColor: theme.planned, borderColor: '#9a3412', borderWidth: 2 };
+      case 'missed':
+        return { backgroundColor: theme.missed };
       case 'ahead':
         return { backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1 };
     }
@@ -228,26 +246,35 @@ export function ConsistencyChart({
         ) : null}
       </View>
 
-      <View style={styles.grid} accessible accessibilityRole="image" accessibilityLabel={label}>
+      <View style={styles.grid} accessibilityLabel={label}>
         {weeks.map((week) => (
           <View key={week.startKey} style={styles.column}>
             {week.days.map((day, index) => {
               const key = week.dateKeys[index];
               const selected = key === selectedKey;
+              const pending = calendarItems[key] ?? [];
+              const hasMiss = pending.some((item) => item.status === 'missed');
+              const hasOpen = pending.some((item) => item.status !== 'missed');
+              const marker = day !== 'missed' && hasMiss ? theme.missed : day !== 'planned' && day !== 'in_progress' && hasOpen ? theme.planned : null;
               const square = (
                 <View
                   style={[
                     styles.cell,
                     cell(day),
                     selected && { borderColor: theme.text, borderWidth: 2 },
-                  ]}
-                />
+                  ]}>
+                  {marker ? <View style={[styles.secondaryMarker, { backgroundColor: marker, borderColor: theme.surface }]} /> : null}
+                  {day === 'in_progress' ? <View style={styles.activeMarker} /> : null}
+                </View>
               );
 
               return isTappable(day) ? (
                 <Pressable
                   key={key}
                   testID={`chart-day-${key}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${shortDayLabel(key)}, ${day.replace('_', ' ')}, ${pending.map((item) => `${item.title}: ${item.status.replace('_', ' ')}`).join(', ')}`}
+                  accessibilityState={{ selected }}
                   // The squares sit 4px apart; any more slop and they overlap.
                   hitSlop={2}
                   onPress={() => setSelectedKey(selected ? null : key)}>
@@ -266,6 +293,8 @@ export function ConsistencyChart({
         <DayItems
           dateKey={selectedKey}
           items={dayItems[selectedKey] ?? []}
+          pending={calendarItems[selectedKey] ?? []}
+          onOpenPlanner={onOpenPlanner}
           onOpenWorkout={onOpenWorkout}
           onOpenActivity={onOpenActivity}
         />
@@ -274,6 +303,10 @@ export function ConsistencyChart({
       <View style={styles.legend}>
         <LegendItem label="Workout" color={theme.tint} />
         <LegendItem label="Activity" color={theme.activity} />
+        <LegendItem label="Rest" color={theme.backgroundElement} />
+        <LegendItem label="Planned" color={theme.planned} />
+        <LegendItem label="In progress" color={theme.planned} active />
+        <LegendItem label="Missed" color={theme.missed} />
         <LegendItem label="Goal hit" color={theme.tint} bar />
       </View>
     </View>
@@ -284,11 +317,15 @@ export function ConsistencyChart({
 function DayItems({
   dateKey,
   items,
+  pending,
+  onOpenPlanner,
   onOpenWorkout,
   onOpenActivity,
 }: {
   dateKey: string;
   items: readonly HomeRecentItem[];
+  pending: readonly CalendarWorkoutItem[];
+  onOpenPlanner?: () => void;
   onOpenWorkout: (sessionId: string) => void;
   onOpenActivity?: (activityId: string) => void;
 }) {
@@ -302,7 +339,13 @@ function DayItems({
         {shortDayLabel(dateKey)}
       </ThemedText>
 
-      {items.length === 0 ? (
+      {pending.map((item) => {
+        const action = item.status === 'in_progress' ? () => onOpenWorkout(item.id) : onOpenPlanner;
+        const status = item.status === 'in_progress' ? 'In progress' : item.status === 'missed' ? 'Missed' : 'Planned';
+        const title = <ThemedText type="link" themeColor="text">{item.title} <ThemedText type="caption">· {status}</ThemedText></ThemedText>;
+        return action ? <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`${item.title}, ${status}`} onPress={action} hitSlop={8}>{title}</Pressable> : <View key={item.id}>{title}</View>;
+      })}
+      {items.length === 0 && pending.length === 0 ? (
         <ThemedText type="caption">Nothing logged. Rest days count too.</ThemedText>
       ) : (
         items.map((item) => {
@@ -329,10 +372,10 @@ function DayItems({
   );
 }
 
-function LegendItem({ label, color, bar = false }: { label: string; color: string; bar?: boolean }) {
+function LegendItem({ label, color, bar = false, active = false }: { label: string; color: string; bar?: boolean; active?: boolean }) {
   return (
     <View style={styles.legendItem}>
-      <View style={[bar ? styles.legendBar : styles.legendSquare, { backgroundColor: color }]} />
+      <View style={[bar ? styles.legendBar : styles.legendSquare, { backgroundColor: color }]}>{active ? <View style={styles.activeMarker} /> : null}</View>
       <ThemedText style={styles.legendLabel} themeColor="textSecondary">
         {label}
       </ThemedText>
@@ -425,6 +468,8 @@ const styles = StyleSheet.create({
     height: 14,
     width: 14,
   },
+  secondaryMarker: { position: 'absolute', right: 0, top: 0, height: 6, width: 6, borderRadius: 3, borderWidth: 1 },
+  activeMarker: { position: 'absolute', top: 3, bottom: 3, left: 3, right: 3, backgroundColor: '#18181b', borderRadius: 6 },
   goalBar: {
     borderRadius: Radius.full,
     height: 4,

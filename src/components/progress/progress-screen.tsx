@@ -73,6 +73,7 @@ export function ProgressScreen() {
                 days={progress.week}
                 consistency={progress.consistency}
                 onOpenDay={() => router.push('/planner')}
+                onOpenPlanner={() => router.push('/planner')}
                 onOpenWorkout={(sessionId) => router.push(`/session/${sessionId}`)}
               />
             </View>
