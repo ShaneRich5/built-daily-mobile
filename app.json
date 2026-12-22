@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "built-daily-mobile",
+    "name": "Built Daily",
     "slug": "built-daily",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,11 +8,14 @@
     "scheme": "builtdailymobile",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "com.shanerich5.builtdaily",
-      "icon": "./assets/expo.icon"
+      "bundleIdentifier": "com.devcorestudios.builtdaily",
+      "icon": "./assets/expo.icon",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
-      "package": "com.shanerich5.builtdaily",
+      "package": "com.devcorestudios.builtdaily",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
