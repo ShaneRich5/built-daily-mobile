@@ -93,7 +93,15 @@ export const Colors = {
     activitySubtle: '#dbeafe',
     activityText: '#1d4ed8',
 
-    /** Destructive actions only — never a "missed" mark. */
+    /** Calendar-only state colors; separate from destructive button styling. */
+    planned: '#f97316',
+    plannedSubtle: '#fff7ed',
+    plannedText: '#9a3412',
+    missed: '#b91c1c',
+    missedSubtle: '#fef2f2',
+    missedText: '#991b1b',
+
+    /** Destructive actions. */
     danger: '#b91c1c',
 
     /** A picked row in a multi-select list. */
@@ -137,6 +145,13 @@ export const Colors = {
     activity: '#60a5fa',
     activitySubtle: '#172554',
     activityText: '#93c5fd',
+
+    planned: '#fb923c',
+    plannedSubtle: '#431407',
+    plannedText: '#fdba74',
+    missed: '#f87171',
+    missedSubtle: '#450a0a',
+    missedText: '#fca5a5',
 
     danger: '#f87171',
 

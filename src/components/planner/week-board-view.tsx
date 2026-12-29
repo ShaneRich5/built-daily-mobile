@@ -26,15 +26,15 @@ export function CardRow({ card, picked, tray = false, onOpen, onTogglePick }: Ca
       style={[
         styles.card,
         {
-          backgroundColor: picked ? theme.tintSubtle : theme.surface,
-          borderColor: picked ? theme.tint : tray ? theme.textFaint : theme.border,
+          backgroundColor: picked ? theme.tintSubtle : tray ? theme.surface : card.slid ? theme.missedSubtle : theme.plannedSubtle,
+          borderColor: picked ? theme.tint : tray ? theme.textFaint : card.slid ? theme.missed : theme.planned,
           borderStyle: tray && !picked ? 'dashed' : 'solid',
           borderWidth: picked ? 2 : 1,
         },
       ]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${card.title}, ${card.meta}`}
+        accessibilityLabel={`${card.title}, ${card.slid ? 'Missed' : tray ? 'Unscheduled' : 'Planned'}, ${card.meta}`}
         accessibilityHint="Shows options for this plan"
         onPress={onOpen}
         style={({ pressed }) => [styles.cardText, pressed && styles.pressed]}>
@@ -42,7 +42,7 @@ export function CardRow({ card, picked, tray = false, onOpen, onTogglePick }: Ca
           {card.title}
         </ThemedText>
         <ThemedText type="caption" themeColor="textMuted" numberOfLines={1}>
-          {card.meta}
+          {card.slid ? card.meta.replace('Slid past', 'Missed') : tray ? card.meta : `Planned · ${card.meta}`}
         </ThemedText>
       </Pressable>
       <IconButton
@@ -118,17 +118,20 @@ export function DayRow({
           />
         ))}
         {day.done.map((item) => (
-          <View key={`${item.kind}-${item.id}`} style={styles.done}>
-            <CheckIcon size={14} color={theme.tint} strokeWidth={3} />
+          <View key={`${item.kind}-${item.id}`} style={styles.done} accessible accessibilityLabel={`${item.title}, ${item.kind === 'workout' ? 'Completed workout' : 'Activity'}`}>
+            <CheckIcon size={14} color={item.kind === 'workout' ? theme.tint : theme.activityText} strokeWidth={3} />
             <ThemedText type="small" themeColor="textBody" numberOfLines={1}>
               {item.title}
             </ThemedText>
           </View>
         ))}
         {empty ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            {day.isToday ? 'Today · nothing planned' : day.isPast ? 'Rest' : 'Nothing planned'}
-          </ThemedText>
+          <View style={styles.done}>
+            <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: theme.backgroundSelected }} />
+            <ThemedText type="small" themeColor="textSecondary">
+              {day.isToday ? 'Today · nothing planned' : day.isPast ? 'Rest' : 'Nothing planned'}
+            </ThemedText>
+          </View>
         ) : null}
       </View>
 

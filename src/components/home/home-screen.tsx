@@ -237,6 +237,7 @@ export function HomeScreen() {
               }}
               onOpenWorkout={(sessionId) => router.push(`/session/${sessionId}`)}
               onOpenActivity={(activityId) => setPanel({ activityId })}
+              onOpenPlanner={() => router.push('/planner')}
             />
           </View>
 

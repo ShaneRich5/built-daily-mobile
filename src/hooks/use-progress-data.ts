@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { useSession } from '@/contexts/session';
-import { dateKey, endOfWeek, startOfWeek } from '@/lib/date-keys';
+import { addDays, dateKey, endOfWeek } from '@/lib/date-keys';
 import { buildHomeConsistency, buildHomeWeek, buildWeekGoal } from '@/lib/home-model';
 import {
   activeDaysThisWeek,
@@ -91,7 +91,7 @@ export function useProgressData() {
         onData: (activities) => patch({ activities }),
         onError: quiet,
       }),
-      subscribeToScheduledWorkouts(uid, startOfWeek(todayKey), endOfWeek(todayKey), {
+      subscribeToScheduledWorkouts(uid, addDays(todayKey, -16 * 7), endOfWeek(todayKey), {
         onData: (entries) => patch({ entries }),
         onError: quiet,
       }),

@@ -26,6 +26,7 @@ export function ThisWeekCard({
   consistency,
   onOpenDay,
   onOpenWorkout,
+  onOpenPlanner,
 }: {
   todayKey: string;
   goal: HomeWeekGoal;
@@ -35,13 +36,14 @@ export function ThisWeekCard({
   consistency: HomeConsistency;
   onOpenDay: (day: HomeWeekDay) => void;
   onOpenWorkout: (sessionId: string) => void;
+  onOpenPlanner?: () => void;
 }) {
   const theme = useTheme();
 
   return (
     <Card style={styles.week}>
       <WeekGoal todayKey={todayKey} goal={goal} streak={consistency.streak} />
-      <WeekDays days={days} onStartPlanned={onOpenDay} />
+      <WeekDays days={days} onStartPlanned={onOpenDay} onOpenWorkout={onOpenWorkout} onOpenPlanner={onOpenPlanner} />
       <View
         style={[styles.activeDays, { borderTopColor: theme.borderSubtle }]}
         accessible
@@ -53,7 +55,7 @@ export function ThisWeekCard({
           {activeDays} / {activeDaysGoal}
         </ThemedText>
       </View>
-      <ConsistencyChart consistency={consistency} onOpenWorkout={onOpenWorkout} />
+      <ConsistencyChart consistency={consistency} onOpenWorkout={onOpenWorkout} onOpenPlanner={onOpenPlanner} />
     </Card>
   );
 }
